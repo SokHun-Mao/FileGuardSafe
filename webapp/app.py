@@ -53,7 +53,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 app = FastAPI(title="FileGuard Platform")
 manager = TenantManager()
-_pending: dict[int, dict] = {}  # user_id -> {client, phone, phone_code_hash}
+_pending: dict[int, dict] = {}      # user_id -> {client, phone, phone_code_hash}
+_code_sent_at: dict[int, float] = {}  # user_id -> timestamp of last send_code
+
+SEND_CODE_COOLDOWN = int(os.getenv("SEND_CODE_COOLDOWN", "60"))  # seconds
 
 
 
@@ -152,6 +155,13 @@ async def send_code(req: CodeReq):
                         uid, phone_key, existing["phone"])
             raise HTTPException(403, "លេខទូរស័ព្ទមិនត្រូវគ្នា — ទាក់ទង @sokhunmao")
 
+    # Per-user cooldown: prevent the same user from flooding send_code
+    # (accidental double-click, Mini App retry loop, or malicious replay).
+    last = _code_sent_at.get(uid, 0)
+    wait = SEND_CODE_COOLDOWN - (time.time() - last)
+    if wait > 0:
+        raise HTTPException(429, f"សូមរង់ចាំ {int(wait)} វិនាទី មុន request code ថ្មី")
+
     await _sweep_pending()
     # Clean up any earlier pending login for this user (avoids leaked clients).
     old = _pending.pop(uid, None)
@@ -176,9 +186,11 @@ async def send_code(req: CodeReq):
     except Exception as e:  # noqa: BLE001
         await client.disconnect()
         raise HTTPException(400, f"send_code failed: {e}")
+    now = time.time()
     _pending[uid] = {"client": client, "phone": req.phone,
-                     "phone_code_hash": sent.phone_code_hash, "ts": time.time(),
+                     "phone_code_hash": sent.phone_code_hash, "ts": now,
                      "awaiting_password": False, "api_id": api_id}
+    _code_sent_at[uid] = now
     return {"ok": True, "message": "Telegram បានផ្ញើ code"}
 
 
@@ -231,6 +243,7 @@ async def sign_in(req: SignInReq):
 
     await client.disconnect()
     _pending.pop(uid, None)
+    _code_sent_at.pop(uid, None)  # allow fresh send_code after successful login
 
     api_id = p.get("api_id") or API_ID
     storage.save_tenant(uid, session, username=user.get("username", ""),
