@@ -135,13 +135,27 @@ def _attach(client: TelegramClient, sem: asyncio.Semaphore, uid: int) -> None:
                         break
                 return b"".join(chunks)[:1024 * 1024]
 
+        mb = round(size / 1024 / 1024, 1) if size else "?"
+        log.info("scan start uid=%s name=%r size=%sMB", uid, name, mb)
         verdict = await scanner.scan_file(filename, mime, size, _loader,
                                           SCAN_CFG, head_loader=_head)
+        log.info("scan done  uid=%s name=%r layer=%s block=%s", uid, name, verdict.layer, verdict.block)
         return verdict, name
+
+    def _make_task(coro, label: str):
+        """Create a task and log any unhandled exception so scans never fail silently."""
+        async def _guarded():
+            try:
+                await asyncio.wait_for(coro, timeout=120)  # 2-min hard cap per file
+            except asyncio.TimeoutError:
+                log.error("scan TIMEOUT uid=%s label=%s — file skipped", uid, label)
+            except Exception as e:  # noqa: BLE001
+                log.error("scan FAILED uid=%s label=%s: %s", uid, label, e)
+        asyncio.create_task(_guarded())
 
     @client.on(events.NewMessage(incoming=True))
     async def _on(event):
-        asyncio.create_task(_handle_incoming(event))
+        _make_task(_handle_incoming(event), "incoming")
 
     async def _handle_incoming(event):
         msg = event.message
@@ -236,7 +250,7 @@ def _attach(client: TelegramClient, sem: asyncio.Semaphore, uid: int) -> None:
 
     @client.on(events.NewMessage(outgoing=True))
     async def _on_out(event):
-        asyncio.create_task(_handle_outgoing(event))
+        _make_task(_handle_outgoing(event), "outgoing")
 
     async def _handle_outgoing(event):
         """Scan files sent FROM the protected account (hacked-account scenario)."""

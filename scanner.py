@@ -44,11 +44,11 @@ class ScanConfig:
         return cls(
             keep_archives=flag("KEEP_ARCHIVES", "true"),
             archive_scan=flag("ARCHIVE_SCAN", "true"),
-            archive_max_mb=float(os.getenv("ARCHIVE_MAX_MB", "50") or "50"),
+            archive_max_mb=float(os.getenv("ARCHIVE_MAX_MB", "15") or "15"),
             block_encrypted=flag("BLOCK_ENCRYPTED_ARCHIVES", "true"),
             block_uninspectable=flag("BLOCK_UNINSPECTABLE", "false"),
             doc_scan=flag("DOC_SCAN", "true"),
-            doc_max_mb=float(os.getenv("DOC_MAX_MB", "20") or "20"),
+            doc_max_mb=float(os.getenv("DOC_MAX_MB", "10") or "10"),
             vt_enabled=flag("VT_SCAN", "false") and bool(api),
             vt_api_key=api,
             vt_max_mb=float(os.getenv("VT_MAX_MB", "32") or "32"),
