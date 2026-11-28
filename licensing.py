@@ -87,7 +87,26 @@ def verify(key: str) -> License:
     return lic
 
 
-def check_online(key_id: str) -> bool:
-    """Placeholder for future revocation check against your server.
-    Return True = allowed. For now always True (offline mode)."""
-    return True
+def check_online(key_id: str, timeout: float = 5.0) -> bool:
+    """Ask the license server whether this key_id is still valid (not revoked).
+
+    Fail-OPEN: if LICENSE_SERVER is not set or the server can't be reached, we
+    return True so a network blip never disables a paying customer. We return
+    False ONLY when the server explicitly says the key is revoked/invalid.
+    """
+    import os
+    import json
+    import urllib.request
+
+    base = os.getenv("LICENSE_SERVER", "").strip().rstrip("/")
+    if not base or not key_id:
+        return True
+    try:
+        with urllib.request.urlopen(f"{base}/validate/{key_id}", timeout=timeout) as r:
+            data = json.loads(r.read().decode())
+    except Exception as e:  # noqa: BLE001
+        log.warning("online license check failed (allowing): %s", e)
+        return True
+    if data.get("revoked"):
+        return False
+    return bool(data.get("valid", True))

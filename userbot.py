@@ -325,6 +325,10 @@ def _resolve_tier() -> bool:
     if "userbot" not in lic.features:
         log.warning("License has no 'userbot' feature — running in FREE mode.")
         return False
+    # Online revocation check (fail-open if no server / unreachable).
+    if not licensing.check_online(lic.key_id):
+        log.warning("License was REVOKED by the server — running in FREE mode.")
+        return False
     log.info("PRO mode — %s (expires %s, %d days left).",
              lic.customer, lic.expires, lic.days_left)
     if lic.days_left <= 7:

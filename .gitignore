@@ -16,3 +16,12 @@ venv/
 session_string.txt
 license_private_key.pem
 license_owner.txt
+
+# License server & build artifacts
+license_server/*.db
+license_server/*.db-journal
+_test_*.db
+build/
+dist/
+*.spec
+FileGuard.exe
