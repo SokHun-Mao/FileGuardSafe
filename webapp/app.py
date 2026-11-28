@@ -381,7 +381,13 @@ async def _start_background_tasks():
 
 @app.on_event("startup")
 async def _resume_tenants():
-    for t in storage.active_tenants_full():
+    try:
+        tenants = storage.active_tenants_full()
+    except Exception as e:  # noqa: BLE001
+        log.warning("DB unavailable at startup — skipping tenant resume: %s", e)
+        log.info("platform ready (no DB) — 0 tenants running")
+        return
+    for t in tenants:
         uid = t["user_id"]
         s = storage.get_session(uid)
         if s:
