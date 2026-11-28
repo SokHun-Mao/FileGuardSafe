@@ -152,15 +152,20 @@ async def scan_file(
     need_bytes = need_full or want_yara
 
     # Large archive: cannot inspect contents (too big to download safely).
-    # Zero-Trust policy — block rather than allow an unverifiable archive.
-    # Non-archive large files (video, photo, raw doc) are allowed through.
+    # Policy: WARN and keep — do NOT delete, user may have legitimate large files.
+    # Exception: filename already flagged a dangerous hidden extension → block.
     if is_archive and cfg.archive_scan and not skip_name_rules and not want_archive and size_known:
         mb = round(size_bytes / 1024 / 1024, 1)
-        log.info("archive too large (%sMB > cap %sMB) — Zero Trust block", mb, cfg.archive_max_mb)
+        # Check if name rules already caught a dangerous inner extension (e.g. payload.exe.zip)
+        name_block, name_reason = rules.check_file(filename, mime)
+        if name_block:
+            log.info("large archive but dangerous name (%sMB) — block", mb)
+            return Verdict(True, name_reason, layer="rules")
+        log.info("archive too large (%sMB > cap %sMB) — warn only", mb, cfg.archive_max_mb)
         return Verdict(
-            True,
-            f"archive ធំ {mb}MB — មិនអាច verify ខាងក្នុងបាន (Zero Trust: block)",
-            layer="archive-size",
+            False,
+            f"archive ធំ {mb}MB — មិនអាច scan ខាងក្នុងបាន · download តែបើជឿជាក់អ្នកផ្ញើ",
+            layer="archive-warn",
         )
 
     data: Optional[bytes] = None
