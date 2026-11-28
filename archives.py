@@ -1,15 +1,19 @@
-"""Inspect inside archives (ZIP / TAR) for dangerous files, WITHOUT extracting
-or executing anything. We only read the list of entry names and run them
-through the same rules used for normal files.
+"""Inspect inside archives for dangerous files, WITHOUT extracting or executing.
 
-inspect_archive(filename, data) -> (block, reason)
+Two checks per inner file:
+  1. NAME  — the inner file's extension (setup.exe, x.scr, app.apk, ...).
+  2. CONTENT — the inner file's first bytes (magic number). This catches
+     malware that was RENAMED to look safe, e.g. an .exe renamed "invoice.pdf"
+     inside the zip is still detected because it starts with "MZ".
 
-Notes:
-- ZIP and TAR (.tar/.tar.gz/.tgz/.tar.bz2/.tar.xz) are read natively.
-- RAR / 7z cannot be read by the standard library. By default an
-  un-inspectable archive is reported as "cannot inspect" so the caller can
-  decide (treat as suspicious or let VirusTotal handle it).
-- We guard against zip bombs: entry count and uncompressed size are capped.
+Supported for opening:
+  - ZIP family (.zip .jar .apk .docx ... and anything with the PK magic)
+  - TAR family (.tar .gz .bz2 .xz ...)
+  - 7-Zip (.7z) when the optional 'py7zr' package is installed.
+RAR and other formats that stdlib cannot open rely on VirusTotal (content scan).
+
+Guards against zip bombs: entry count and uncompressed size are capped, and we
+read only the first few bytes of each inner file.
 """
 
 from __future__ import annotations
@@ -26,48 +30,86 @@ log = logging.getLogger("archives")
 
 MAX_ENTRIES = 2000
 MAX_TOTAL_UNCOMPRESSED = 500 * 1024 * 1024  # 500 MB safety cap
-# ZIP-family (all are really ZIP containers — also detected by the PK magic
-# bytes below, so even an unknown/renamed extension is inspected).
+HEAD_BYTES = 18  # how many leading bytes of each inner file we read
+
+# ZIP-family (all are ZIP containers; also caught by the PK magic bytes).
 ZIP_EXTS = {
     ".zip", ".zipx", ".jar", ".war", ".ear", ".apk", ".xpi", ".crx",
     ".nupkg", ".whl", ".egg", ".epub", ".odt", ".ods", ".odp", ".kmz",
-    ".docx", ".xlsx", ".pptx",
+    ".docx", ".xlsx", ".pptx", ".vsix", ".appx", ".msix", ".cbz",
 }
 TAR_EXTS = {
     ".tar", ".gz", ".tgz", ".bz2", ".tbz", ".tbz2", ".xz", ".txz",
     ".lz", ".tlz", ".lzma", ".taz", ".tzst",
 }
 
+# Executable / code magic numbers (prefix of the inner file's content).
+EXECUTABLE_MAGIC: list[tuple[bytes, str]] = [
+    (b"MZ", "Windows executable (PE)"),
+    (b"\x7fELF", "Linux executable (ELF)"),
+    (b"\xca\xfe\xba\xbe", "Java/Mach-O executable"),
+    (b"\xfe\xed\xfa\xce", "Mach-O executable"),
+    (b"\xfe\xed\xfa\xcf", "Mach-O executable"),
+    (b"\xce\xfa\xed\xfe", "Mach-O executable"),
+    (b"\xcf\xfa\xed\xfe", "Mach-O executable"),
+    (b"dex\n", "Android executable (DEX)"),
+    (b"#!/", "script (shebang)"),
+]
+
 
 def _ext(name: str) -> str:
     return os.path.splitext((name or "").lower())[1]
 
 
-def _check_names(names: list[str]) -> tuple[bool, str]:
-    for inner in names:
-        # Skip directory entries.
-        if inner.endswith("/") or inner.endswith("\\"):
-            continue
-        block, reason = rules.check_file(os.path.basename(inner), None)
-        if block:
-            return True, f"ក្នុង archive មានឯកសារគ្រោះថ្នាក់ '{inner}' — {reason}"
-    return False, "archive contents look clean"
+def _content_is_executable(head: bytes) -> str | None:
+    for sig, label in EXECUTABLE_MAGIC:
+        if head.startswith(sig):
+            return label
+    return None
+
+
+def _check_entry(inner_name: str, head: bytes) -> tuple[bool, str]:
+    """Check one inner file by name AND by content magic bytes."""
+    if inner_name.endswith("/") or inner_name.endswith("\\"):
+        return False, ""
+    base = os.path.basename(inner_name)
+
+    # 1) by extension/name
+    block, reason = rules.check_file(base, None)
+    if block:
+        return True, f"ក្នុង archive មានឯកសារគ្រោះថ្នាក់ '{inner_name}' — {reason}"
+
+    # 2) by content (catches renamed/disguised executables)
+    label = _content_is_executable(head or b"")
+    if label:
+        return True, f"ក្នុង archive មានឯកសារលាក់ '{inner_name}' — {label} (rename extension)"
+
+    return False, ""
 
 
 def inspect_archive(filename: str | None, data: bytes) -> tuple[bool, str]:
     ext = _ext(filename or "")
 
-    # ---- ZIP ----
-    if ext in ZIP_EXTS or (data[:2] == b"PK"):
+    # ---- ZIP family ----
+    if ext in ZIP_EXTS or data[:2] == b"PK":
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as zf:
                 infos = zf.infolist()
                 if len(infos) > MAX_ENTRIES:
                     return True, f"archive has too many entries ({len(infos)})"
-                total = sum(i.file_size for i in infos)
-                if total > MAX_TOTAL_UNCOMPRESSED:
+                if sum(i.file_size for i in infos) > MAX_TOTAL_UNCOMPRESSED:
                     return True, "archive too large when unpacked (possible zip bomb)"
-                return _check_names([i.filename for i in infos])
+                for info in infos:
+                    head = b""
+                    try:
+                        with zf.open(info) as f:
+                            head = f.read(HEAD_BYTES)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    block, reason = _check_entry(info.filename, head)
+                    if block:
+                        return True, reason
+                return False, "archive contents look clean"
         except zipfile.BadZipFile:
             return False, "not a valid zip / cannot inspect"
         except Exception as e:  # noqa: BLE001
@@ -76,25 +118,58 @@ def inspect_archive(filename: str | None, data: bytes) -> tuple[bool, str]:
 
     # ---- TAR family ----
     if ext in TAR_EXTS or (filename or "").lower().endswith(
-        (".tar.gz", ".tar.bz2", ".tar.xz")
+        (".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz")
     ):
         try:
             with tarfile.open(fileobj=io.BytesIO(data)) as tf:
-                members = tf.getmembers()
+                members = [m for m in tf.getmembers() if m.isfile()]
                 if len(members) > MAX_ENTRIES:
                     return True, f"archive has too many entries ({len(members)})"
-                total = sum(m.size for m in members)
-                if total > MAX_TOTAL_UNCOMPRESSED:
+                if sum(m.size for m in members) > MAX_TOTAL_UNCOMPRESSED:
                     return True, "archive too large when unpacked (possible bomb)"
-                return _check_names([m.name for m in members if m.isfile()])
+                for m in members:
+                    head = b""
+                    try:
+                        fp = tf.extractfile(m)
+                        if fp is not None:
+                            head = fp.read(HEAD_BYTES)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    block, reason = _check_entry(m.name, head)
+                    if block:
+                        return True, reason
+                return False, "archive contents look clean"
         except tarfile.TarError:
             return False, "not a valid tar / cannot inspect"
         except Exception as e:  # noqa: BLE001
             log.warning("tar inspect error: %s", e)
             return False, f"tar inspect error: {e}"
 
-    # ---- RAR / 7z / others: cannot inspect with stdlib ----
-    if ext in {".rar", ".7z", ".ace", ".cab", ".lzh", ".z"}:
-        return False, f"cannot inspect {ext} with standard tools"
+    # ---- 7-Zip (optional, needs py7zr) ----
+    if ext == ".7z" or data[:6] == b"7z\xbc\xaf\x27\x1c":
+        return _inspect_7z(data)
 
-    return False, "not an archive"
+    # ---- RAR / ACE / others: cannot open with stdlib -> rely on VirusTotal ----
+    return False, f"cannot inspect {ext or 'this archive'} locally (uses VirusTotal)"
+
+
+def _inspect_7z(data: bytes) -> tuple[bool, str]:
+    try:
+        import py7zr  # optional dependency
+    except Exception:  # noqa: BLE001
+        return False, "cannot inspect .7z locally (install py7zr; uses VirusTotal)"
+    try:
+        with py7zr.SevenZipFile(io.BytesIO(data)) as z:
+            names = z.getnames()
+            if len(names) > MAX_ENTRIES:
+                return True, f"archive has too many entries ({len(names)})"
+            # Name check first (cheap). Content check for 7z requires full
+            # extraction, so we rely on names + VirusTotal for 7z content.
+            for n in names:
+                block, reason = _check_entry(n, b"")
+                if block:
+                    return True, reason
+            return False, "archive contents look clean"
+    except Exception as e:  # noqa: BLE001
+        log.warning("7z inspect error: %s", e)
+        return False, f"cannot inspect .7z ({e}); uses VirusTotal"

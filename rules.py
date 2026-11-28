@@ -78,8 +78,22 @@ def _split_ext(filename: str) -> str:
     return ext
 
 
+import re
+
+# Split / multi-volume archive part files: file.part2.rar, file.r01, file.z02,
+# file.001, file.7z.002, etc.
+_SPLIT_PART_RE = re.compile(
+    r"\.(?:r\d{1,3}|z\d{1,3}|\d{3}|part\d{1,3}(?:\.(?:rar|zip|7z))?)$",
+    re.IGNORECASE,
+)
+
+
 def is_archive(filename: str | None) -> bool:
-    return _split_ext(filename or "") in ARCHIVE_EXTENSIONS
+    name = (filename or "").lower()
+    if _split_ext(name) in ARCHIVE_EXTENSIONS:
+        return True
+    # multi-volume split archives (…​.r01, .z02, .001, .part3.rar)
+    return bool(_SPLIT_PART_RE.search(name))
 
 
 def check_file(filename: str | None, mime_type: str | None) -> tuple[bool, str]:
