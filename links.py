@@ -173,3 +173,39 @@ def scan_text(text: str | None) -> tuple[bool, str, list[str]]:
         # Medium risk: report but let caller decide (treated as warn).
         return False, f"suspicious link: {worst_url} — " + "; ".join(worst_reasons), urls
     return False, "links look ok", urls
+
+
+async def _resolve(url: str, timeout: float = 6.0) -> str | None:
+    """Follow redirects of a shortened link to reveal the real destination.
+    HEAD only (no body) — low risk, we never download the target's content."""
+    import httpx
+
+    u = ("http://" + url) if url.lower().startswith("www.") else url
+    try:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=timeout,
+                                     max_redirects=5) as c:
+            try:
+                r = await c.head(u)
+            except httpx.HTTPError:
+                # some hosts reject HEAD — open a GET but don't read the body
+                async with c.stream("GET", u) as r:  # type: ignore
+                    return str(r.url)
+            return str(r.url)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+async def scan_text_async(text: str | None) -> tuple[bool, str, list[str]]:
+    """Like scan_text(), but also resolves shortened links and re-checks the
+    real destination."""
+    block, reason, urls = scan_text(text)
+    if block or not urls:
+        return block, reason, urls
+    for url in urls:
+        if _host_of(url) in SHORTENERS:
+            final = await _resolve(url)
+            if final and _host_of(final) not in SHORTENERS:
+                score, reasons = _assess(final)
+                if score >= 3:
+                    return True, f"shortlink {url} → {final} — " + "; ".join(reasons), urls
+    return block, reason, urls

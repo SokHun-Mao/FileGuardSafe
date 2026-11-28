@@ -216,7 +216,7 @@ async def _handle(client: TelegramClient, event) -> None:
     # ---- Links: also scan message text / caption (even when a file is present,
     #      so a phishing link in a file's caption is still caught) ----
     if not blocked and CHECK_LINKS and message.message:
-        lblock, link_reason, _ = links.scan_text(message.message)
+        lblock, link_reason, _ = await links.scan_text_async(message.message)
         if lblock:
             reason, what = link_reason, "link"
             if not message.file:

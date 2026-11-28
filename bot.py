@@ -168,7 +168,7 @@ async def on_media(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
     # Also scan a caption for links.
     if CHECK_LINKS and msg.caption:
-        block, reason, _ = links.scan_text(msg.caption)
+        block, reason, _ = await links.scan_text_async(msg.caption)
         if block:
             await _enforce(update, context, reason, "", "link in caption")
 
@@ -179,7 +179,7 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     msg = update.effective_message
     if msg is None or not msg.text:
         return
-    block, reason, _ = links.scan_text(msg.text)
+    block, reason, _ = await links.scan_text_async(msg.text)
     if block:
         await _enforce(update, context, reason, "", "link")
 
