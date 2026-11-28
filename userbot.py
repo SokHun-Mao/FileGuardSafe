@@ -180,8 +180,10 @@ async def _handle(client: TelegramClient, event) -> None:
         name = " ".join(filter(None, [sender.first_name, sender.last_name])) or "?"
         sender_desc = f"{name} {uname} (id={sender.id})".strip()
 
+    blocked = False
+
     if message.file:
-        # ---- File path: run the full multi-layer scanner ----
+        # ---- File: run the full multi-layer scanner ----
         # Zero Trust: identity is ignored; every file is scanned the same way.
         filename = _filename_from_message(message)
         mime = _mime_from_message(message)
@@ -192,18 +194,21 @@ async def _handle(client: TelegramClient, event) -> None:
             return await client.download_media(message, file=bytes)
 
         verdict = await scanner.scan_file(filename, mime, size, _loader, SCAN_CFG)
-        if not verdict.block:
-            return
-        reason, detail, what = verdict.reason, verdict.detail, f"file ({verdict.layer})"
+        if verdict.block:
+            reason, detail, what = verdict.reason, verdict.detail, f"file ({verdict.layer})"
+            blocked = True
 
-    elif CHECK_LINKS and message.message:
-        # ---- Text path: scan for phishing / malicious links ----
-        block, link_reason, _ = links.scan_text(message.message)
-        if not block:
-            return
-        reason, safe_name, what = link_reason, "(link in message)", "link"
+    # ---- Links: also scan message text / caption (even when a file is present,
+    #      so a phishing link in a file's caption is still caught) ----
+    if not blocked and CHECK_LINKS and message.message:
+        lblock, link_reason, _ = links.scan_text(message.message)
+        if lblock:
+            reason, what = link_reason, "link"
+            if not message.file:
+                safe_name = "(link in message)"
+            blocked = True
 
-    else:
+    if not blocked:
         return
 
     # 1) Delete the message (revoke=True = remove for both sides when allowed).

@@ -25,6 +25,7 @@ log = logging.getLogger("scanner")
 class ScanConfig:
     keep_archives: bool = True
     archive_scan: bool = True
+    archive_max_mb: float = 50.0   # never pull a bigger archive into memory
     vt_enabled: bool = False
     vt_api_key: str = ""
     vt_max_mb: float = 32.0
@@ -39,6 +40,7 @@ class ScanConfig:
         return cls(
             keep_archives=flag("KEEP_ARCHIVES", "true"),
             archive_scan=flag("ARCHIVE_SCAN", "true"),
+            archive_max_mb=float(os.getenv("ARCHIVE_MAX_MB", "50") or "50"),
             vt_enabled=flag("VT_SCAN", "false") and bool(api),
             vt_api_key=api,
             vt_max_mb=float(os.getenv("VT_MAX_MB", "32") or "32"),
@@ -81,10 +83,21 @@ async def scan_file(
             return Verdict(True, reason, layer="rules")
 
     is_archive = rules.is_archive(filename)
-    need_bytes = (
-        (is_archive and cfg.archive_scan and not skip_name_rules)
-        or (cfg.vt_enabled and size_bytes <= cfg.vt_max_mb * 1024 * 1024)
+
+    # Decide whether to download the content for a deep scan. Guard against
+    # pulling a huge file into memory (would OOM-crash the process, e.g. on a
+    # 512MB host). A size of 0 means "unknown" — treat as too big to be safe.
+    archive_cap = cfg.archive_max_mb * 1024 * 1024
+    vt_cap = cfg.vt_max_mb * 1024 * 1024
+    want_archive = (
+        is_archive and cfg.archive_scan and not skip_name_rules
+        and 0 < size_bytes <= archive_cap
     )
+    want_vt = cfg.vt_enabled and 0 < size_bytes <= vt_cap
+    need_bytes = want_archive or want_vt
+
+    if is_archive and cfg.archive_scan and not skip_name_rules and not want_archive:
+        log.info("archive too large / unknown size (%s bytes) — skipping deep scan", size_bytes)
 
     data: Optional[bytes] = None
     if need_bytes:
@@ -95,7 +108,7 @@ async def scan_file(
             data = None
 
     # ---- Layer 2: look inside archives ----
-    if is_archive and cfg.archive_scan and not skip_name_rules and data is not None:
+    if want_archive and data is not None:
         import archives
         a_block, a_reason = archives.inspect_archive(filename, data)
         if a_block:
@@ -105,7 +118,7 @@ async def scan_file(
             return Verdict(True, f"un-inspectable archive — {a_reason}", layer="archive")
 
     # ---- Layer 3: VirusTotal content scan ----
-    if cfg.vt_enabled and data is not None:
+    if want_vt and data is not None:
         import virustotal
         res = await virustotal.scan_bytes(
             data, cfg.vt_api_key, upload_unknown=cfg.vt_upload_unknown
