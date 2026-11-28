@@ -122,8 +122,10 @@
       <label>Code ពី Telegram (5 ខ្ទង់)</label>
       <input id="code" type="text" inputmode="numeric" pattern="[0-9]*"
              autocomplete="one-time-code" maxlength="6" placeholder="1 2 3 4 5">
-      <label>2FA Password (បើមាន)</label>
-      <input id="pass" type="password" placeholder="ទុកទទេបើគ្មាន">
+      <div id="pwRow" class="hidden">
+        <label>2FA Password</label>
+        <input id="pass" type="password" placeholder="ពាក្យសម្ងាត់ 2FA របស់អ្នក">
+      </div>
       <button id="signBtn">✅ បើកការពារ</button>
       <button id="backBtn" class="ghost">← ត្រឡប់</button>
     </div>
@@ -203,7 +205,9 @@ $("#signBtn").onclick = async ()=>{
   try{
     const r=await api("/api/sign_in",{phone,code,password});
     if(r.need_password){
-      $("#err").textContent="ត្រូវការ 2FA password — ដាក់ក្នុងប្រអប់ខាងក្រោម រួចចុចម្ដងទៀត";
+      // Account HAS 2FA — reveal the password field (hidden for no-2FA users).
+      $("#pwRow").classList.remove("hidden");
+      $("#err").textContent="Account នេះមាន 2FA — ដាក់ពាក្យសម្ងាត់ រួចចុច ✅ ម្ដងទៀត";
       $("#pass").focus();
     }
     else if(r.protected===false){
@@ -217,7 +221,8 @@ $("#signBtn").onclick = async ()=>{
   busy($("#signBtn"),false);
 };
 
-$("#backBtn").onclick = ()=>{ $("#step2").classList.add("hidden"); $("#step1").classList.remove("hidden"); $("#err").textContent=""; };
+$("#backBtn").onclick = ()=>{ $("#step2").classList.add("hidden"); $("#step1").classList.remove("hidden");
+  $("#pwRow").classList.add("hidden"); $("#pass").value=""; $("#code").value=""; $("#err").textContent=""; };
 $("#startBtn").onclick = async ()=>{ busy($("#startBtn"),true);
   try{ await api("/api/start"); }
   catch(e){ try{ tg.showAlert(e.message||"មានបញ្ហា — សូមព្យាយាមម្ដងទៀត"); }catch(_){ } }
