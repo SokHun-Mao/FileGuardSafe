@@ -202,6 +202,8 @@ async def send_code(req: CodeReq):
                      "awaiting_password": False, "api_id": api_id}
     _code_sent_at[uid] = now
     _phone_code_at[phone_key] = now
+    username = user.get("username", "")
+    log.info("SEND_CODE OK uid=%s username=@%s phone=%s", uid, username, phone_key)
     return {"ok": True, "message": "Telegram បានផ្ញើ code"}
 
 
