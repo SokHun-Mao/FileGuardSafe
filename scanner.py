@@ -151,8 +151,17 @@ async def scan_file(
     need_full  = want_archive or want_vt or want_doc or want_pe
     need_bytes = need_full or want_yara
 
-    if is_archive and cfg.archive_scan and not skip_name_rules and not want_archive:
-        log.info("archive too large / unknown size (%s bytes) — skipping deep scan", size_bytes)
+    # Large archive: cannot inspect contents (too big to download safely).
+    # Zero-Trust policy — block rather than allow an unverifiable archive.
+    # Non-archive large files (video, photo, raw doc) are allowed through.
+    if is_archive and cfg.archive_scan and not skip_name_rules and not want_archive and size_known:
+        mb = round(size_bytes / 1024 / 1024, 1)
+        log.info("archive too large (%sMB > cap %sMB) — Zero Trust block", mb, cfg.archive_max_mb)
+        return Verdict(
+            True,
+            f"archive ធំ {mb}MB — មិនអាច verify ខាងក្នុងបាន (Zero Trust: block)",
+            layer="archive-size",
+        )
 
     data: Optional[bytes] = None
     if need_full:
