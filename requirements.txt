@@ -9,3 +9,5 @@ yara-python==4.5.1
 pefile==2023.2.7
 oletools==0.60.2
 pyclamd==0.4.1
+psycopg2-binary==2.9.9
+unlzw3==0.2.2

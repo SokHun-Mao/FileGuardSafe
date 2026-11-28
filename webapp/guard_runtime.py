@@ -63,13 +63,12 @@ def api_hash_for(api_id: int | None) -> str:
 
 
 CHECK_LINKS = os.getenv("CHECK_LINKS", "true").strip().lower() in {"1", "true", "yes"}
-# Cap concurrent tenants so a small host (e.g. Render free 512MB) can't be
-# OOM-crashed. Raise it on a bigger server / VPS.
 MAX_TENANTS = int(os.getenv("MAX_TENANTS", "25"))
-# Max concurrent file downloads per tenant (prevents RAM spike when many files
-# arrive at once — each download holds the full file in memory).
 TENANT_DL_CONCURRENCY = int(os.getenv("TENANT_DL_CONCURRENCY", "2"))
 SCAN_CFG = scanner.ScanConfig.from_env()
+
+OWNER_ID = int(os.getenv("OWNER_ID", "0") or "0")
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 
 
 class CapacityError(Exception):
@@ -80,7 +79,27 @@ WARN = ("🛡️ ខ្លឹមសារគ្រោះថ្នាក់ត្
         "⚠️ កុំ download ឬចុចវា — account អ្នកផ្ញើប្រហែលត្រូវបានគេ hack។")
 
 
-def _attach(client: TelegramClient, sem: asyncio.Semaphore) -> None:
+async def _notify_owner(uid: int, name: str, reason: str, layer: str) -> None:
+    """Send a Telegram alert to the owner when a file/link is blocked."""
+    if not BOT_TOKEN or not OWNER_ID:
+        return
+    try:
+        import httpx
+        text = (f"🚨 <b>FileGuard Blocked</b>\n"
+                f"👤 Tenant: <code>{uid}</code>\n"
+                f"📄 File: <code>{name}</code>\n"
+                f"🔍 Layer: <code>{layer}</code>\n"
+                f"⚠️ {reason[:300]}")
+        async with httpx.AsyncClient(timeout=5) as c:
+            await c.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                json={"chat_id": OWNER_ID, "text": text, "parse_mode": "HTML"},
+            )
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _attach(client: TelegramClient, sem: asyncio.Semaphore, uid: int) -> None:
     @client.on(events.NewMessage(incoming=True))
     async def _on(event):
         msg = event.message
@@ -124,9 +143,9 @@ def _attach(client: TelegramClient, sem: asyncio.Semaphore) -> None:
                     try:
                         await client.send_message(
                             event.chat_id,
-                            f"⚠️ ឯកសារ '{name}' ជា RAR/archive ដែល scan ខាងក្នុងមិនបាន។\n"
+                            f"⚠️ ឯកសារ '{name}' ជា archive ដែល scan ខាងក្នុងមិនបាន។\n"
                             f"🔐 Download **តែបើអ្នកជឿជាក់** អ្នកផ្ញើ!\n"
-                            f"បើ file គ្រោះថ្នាក់ → ទាក់ទង @sokhunmao។"
+                            f"FileGuard មិនអាចផ្ទៀងផ្ទាត់ content ខាងក្នុងបាន។"
                         )
                     except Exception:  # noqa: BLE001
                         pass
@@ -182,6 +201,7 @@ def _attach(client: TelegramClient, sem: asyncio.Semaphore) -> None:
             except Exception:  # noqa: BLE001
                 pass
         log.warning("BLOCKED name=%r reason=%r chat=%s", name, reason, event.chat_id)
+        asyncio.create_task(_notify_owner(uid, name, reason, "guard"))
 
 
 class TenantManager:
@@ -217,7 +237,7 @@ class TenantManager:
         client = TelegramClient(StringSession(session_string), aid, ahash)
         sem = asyncio.Semaphore(TENANT_DL_CONCURRENCY)
         self._sems[user_id] = sem
-        _attach(client, sem)
+        _attach(client, sem, user_id)
         await client.connect()
         if not await client.is_user_authorized():
             await client.disconnect()

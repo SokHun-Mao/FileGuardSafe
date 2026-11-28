@@ -43,6 +43,7 @@ _ARCHIVE_MAGIC = (
     b"\xfd7zXZ\x00",       # xz
     b"Rar!",               # rar
     b"ustar",              # tar (offset 257, approximated)
+    b"\x1f\x9d",           # Unix compress (.Z / LZW)
 )
 
 
@@ -104,7 +105,13 @@ def can_inspect(filename: str | None) -> bool:
     if ext == ".rar":
         return bool(shutil.which("unrar") or shutil.which("unrar-nonfree")
                     or shutil.which("bsdtar"))
-    # .z .ace .arj .lzh and everything else — no library available
+    if ext == ".z":
+        try:
+            import unlzw3  # noqa: F401
+            return True
+        except ImportError:
+            return False
+    # .ace .arj .lzh and everything else — no library available
     return False
 
 
@@ -234,13 +241,52 @@ def inspect_archive(filename: str | None, data: bytes,
     if ext == ".rar" or data[:7] == b"Rar!\x1a\x07\x00" or data[:8] == b"Rar!\x1a\x07\x01\x00":
         return _inspect_rar(data, block_encrypted)
 
+    # ---- Unix Compress .Z (needs unlzw3) ----
+    if ext == ".z" or data[:2] == b"\x1f\x9d":
+        return _inspect_z(filename, data, block_encrypted, depth)
+
     # ---- ACE / others: cannot open with any available library ----
-    # Zero-Trust policy: if we cannot see INSIDE an archive, we cannot confirm
-    # it is safe — so we block it.  Attackers deliberately use obscure formats
-    # to bypass scanners.
     fmt = ext.lstrip(".").upper() if ext else "archive"
-    return True, (f"archive ប្រភេទ {fmt} — scan ខាងក្នុងមិនបាន "
-                  f"(Zero Trust: block; ទាក់ទង @sokhunmao បើ file ល្អ)")
+    return True, f"archive ប្រភេទ {fmt} — scan ខាងក្នុងមិនបាន (Zero Trust: block)"
+
+
+def _inspect_z(filename: str | None, data: bytes,
+               block_encrypted: bool = True, depth: int = 0) -> tuple[bool, str]:
+    """Inspect a Unix Compress (.Z / LZW) archive using unlzw3."""
+    try:
+        import unlzw3
+    except ImportError:
+        return False, "unlzw3 not installed — cannot inspect .Z (uses VirusTotal)"
+    try:
+        decompressed = unlzw3.unlzw(data)
+    except Exception as e:  # noqa: BLE001
+        return False, f"cannot decompress .Z: {e}"
+
+    if not decompressed:
+        return False, "empty .Z archive"
+
+    # Check if decompressed content is executable (e.g. .Z wrapping a PE/ELF).
+    label = executable_label(decompressed[:64])
+    if label:
+        return True, f"ខាងក្នុង .Z ជា executable — {label}"
+
+    # .tar.Z → decompressed bytes are a tar archive.
+    inner_name = (filename or "").lower()
+    if inner_name.endswith(".tar.z"):
+        inner_name = inner_name[:-2]  # "foo.tar.z" → "foo.tar"
+    elif inner_name.endswith(".z"):
+        inner_name = inner_name[:-2]  # strip .z
+
+    if inner_name.endswith(".tar") or decompressed[:5] == b"ustar":
+        return inspect_archive(inner_name or "inner.tar", decompressed,
+                               block_encrypted, depth + 1)
+
+    # Plain file inside .Z — check by name + magic bytes.
+    block, reason = _check_entry(os.path.basename(inner_name) or "inner", decompressed[:HEAD_BYTES])
+    if block:
+        return True, reason
+
+    return False, "archive .Z contents look clean"
 
 
 def _inspect_rar(data: bytes, block_encrypted: bool = True) -> tuple[bool, str]:
@@ -267,9 +313,7 @@ def _inspect_rar(data: bytes, block_encrypted: bool = True) -> tuple[bool, str]:
             rarfile.UNRAR_TOOL = path
             break
     else:
-        # No unrar binary found — still block (Zero Trust).
-        return True, ("archive RAR — unrar binary មិន install លើ server "
-                      "(Zero Trust: block; ទាក់ទង @sokhunmao បើ file ល្អ)")
+        return True, "archive RAR — unrar binary មិន install លើ server (Zero Trust: block)"
 
     try:
         with rarfile.RarFile(io.BytesIO(data)) as rf:
@@ -314,9 +358,7 @@ def _inspect_rar(data: bytes, block_encrypted: bool = True) -> tuple[bool, str]:
     except rarfile.BadRarFile:
         return False, "not a valid RAR / cannot inspect"
     except rarfile.NeedFirstVolume:
-        # Multi-part RAR — we only have one part; block to be safe.
-        return True, ("archive RAR multi-part — scan ខាងក្នុងមិនបាន "
-                      "(Zero Trust: block; ទាក់ទង @sokhunmao បើ file ល្អ)")
+        return True, "archive RAR multi-part — scan ខាងក្នុងមិនបាន (Zero Trust: block)"
     except Exception as e:  # noqa: BLE001
         log.warning("rar inspect error: %s", e)
         return True, f"archive RAR inspect error — block (Zero Trust): {e}"

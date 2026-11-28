@@ -49,6 +49,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(
 log = logging.getLogger("webapp")
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+OWNER_ID = int(os.getenv("OWNER_ID", "0") or "0")
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 app = FastAPI(title="FileGuard Platform")
@@ -56,9 +57,24 @@ manager = TenantManager()
 _pending: dict[int, dict] = {}         # user_id -> {client, phone, phone_code_hash}
 _code_sent_at: dict[int, float] = {}   # user_id  -> timestamp (per-user cooldown)
 _phone_code_at: dict[str, float] = {}  # phone    -> timestamp (global per-phone cooldown)
+_action_at: dict[int, float] = {}      # user_id  -> last start/stop timestamp
 
-SEND_CODE_COOLDOWN = int(os.getenv("SEND_CODE_COOLDOWN", "60"))    # per-user, seconds
-PHONE_CODE_COOLDOWN = int(os.getenv("PHONE_CODE_COOLDOWN", "120"))  # per-phone, seconds
+SEND_CODE_COOLDOWN = int(os.getenv("SEND_CODE_COOLDOWN", "60"))
+PHONE_CODE_COOLDOWN = int(os.getenv("PHONE_CODE_COOLDOWN", "120"))
+ACTION_COOLDOWN = int(os.getenv("ACTION_COOLDOWN", "5"))  # start/stop rate limit
+
+
+def _require_owner(user: dict) -> None:
+    if not OWNER_ID or int(user["id"]) != OWNER_ID:
+        raise HTTPException(403, "Owner only")
+
+
+def _check_action_rate(uid: int) -> None:
+    last = _action_at.get(uid, 0)
+    wait = ACTION_COOLDOWN - (time.time() - last)
+    if wait > 0:
+        raise HTTPException(429, f"សូមរង់ចាំ {int(wait)} វិនាទី")
+    _action_at[uid] = time.time()
 
 
 
@@ -286,6 +302,7 @@ async def status(init_data: str):
 async def stop(req: AuthReq):
     user = verify_init_data(req.init_data)
     uid = int(user["id"])
+    _check_action_rate(uid)
     await manager.stop(uid)
     storage.set_active(uid, False)
     return {"ok": True}
@@ -295,6 +312,7 @@ async def stop(req: AuthReq):
 async def start(req: AuthReq):
     user = verify_init_data(req.init_data)
     uid = int(user["id"])
+    _check_action_rate(uid)
     s = storage.get_session(uid)
     if not s:
         raise HTTPException(400, "មិនទាន់ register")
@@ -307,6 +325,29 @@ async def start(req: AuthReq):
         storage.set_active(uid, False)
         raise HTTPException(503, "platform ពេញ — សូមទាក់ទងអ្នកគ្រប់គ្រង")
     return {"ok": ok}
+
+
+# --------------------------------------------------------------------------
+# Admin endpoints (owner only)
+# --------------------------------------------------------------------------
+@app.get("/api/admin/stats")
+async def admin_stats(init_data: str):
+    user = verify_init_data(init_data)
+    _require_owner(user)
+    tenants = storage.all_tenants()
+    return {
+        "total_tenants": len(tenants),
+        "active_tenants": sum(1 for t in tenants if t["active"]),
+        "running_guards": manager.count(),
+        "pending_logins": len(_pending),
+    }
+
+
+@app.get("/api/admin/tenants")
+async def admin_tenants(init_data: str):
+    user = verify_init_data(init_data)
+    _require_owner(user)
+    return {"tenants": storage.all_tenants()}
 
 
 @app.get("/")

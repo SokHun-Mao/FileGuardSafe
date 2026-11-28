@@ -1,29 +1,66 @@
-"""SHA-256 → scan result cache backed by SQLite.
+"""SHA-256 → scan result cache backed by PostgreSQL.
 
-Avoids re-scanning the same file bytes within the TTL window.
-Same hash = same file content = no need to call VT again.
+Uses DATABASE_URL env var (same DB as storage.py).
+Falls back gracefully (cache miss) if DB is unavailable.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import os
-import sqlite3
+import threading
 import time
 
-CACHE_DB = os.getenv("SCAN_CACHE_DB", "scan_cache.db")
+import psycopg2
+import psycopg2.pool
+
 CACHE_TTL = int(os.getenv("SCAN_CACHE_TTL", str(24 * 3600)))  # 24 h
 
+_DATABASE_URL = os.getenv("DATABASE_URL", "")
+_pool: "psycopg2.pool.ThreadedConnectionPool | None" = None
+_pool_lock = threading.Lock()
 
-def _db() -> sqlite3.Connection:
-    con = sqlite3.connect(CACHE_DB)
-    con.execute(
-        "CREATE TABLE IF NOT EXISTS cache ("
-        " sha256 TEXT PRIMARY KEY,"
-        " result TEXT,"
-        " ts REAL)"
-    )
-    return con
+
+def _ensure_ssl(url: str) -> str:
+    if "sslmode" not in url and "supabase" in url:
+        sep = "&" if "?" in url else "?"
+        return url + sep + "sslmode=require"
+    return url
+
+
+def _get_pool() -> "psycopg2.pool.ThreadedConnectionPool | None":
+    global _pool
+    if not _DATABASE_URL:
+        return None
+    if _pool is not None:
+        return _pool
+    with _pool_lock:
+        if _pool is None:
+            url = _ensure_ssl(_DATABASE_URL)
+            p = psycopg2.pool.ThreadedConnectionPool(1, 5, url)
+            try:
+                _init_schema(p)
+            except Exception:
+                p.closeall()
+                return None
+            _pool = p
+    return _pool
+
+
+def _init_schema(pool: "psycopg2.pool.ThreadedConnectionPool") -> None:
+    conn = pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS scan_cache (
+                    sha256 TEXT PRIMARY KEY,
+                    result TEXT,
+                    ts     DOUBLE PRECISION
+                )
+            """)
+        conn.commit()
+    finally:
+        pool.putconn(conn)
 
 
 def sha256_of(data: bytes) -> str:
@@ -31,12 +68,20 @@ def sha256_of(data: bytes) -> str:
 
 
 def get(sha256: str) -> dict | None:
-    """Return cached result dict or None (miss / expired)."""
+    """Return cached result dict or None (miss / expired / DB unavailable)."""
     try:
-        with _db() as con:
-            row = con.execute(
-                "SELECT result, ts FROM cache WHERE sha256=?", (sha256,)
-            ).fetchone()
+        pool = _get_pool()
+        if pool is None:
+            return None
+        conn = pool.getconn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT result, ts FROM scan_cache WHERE sha256 = %s", (sha256,)
+                )
+                row = cur.fetchone()
+        finally:
+            pool.putconn(conn)
         if not row:
             return None
         if time.time() - row[1] > CACHE_TTL:
@@ -49,13 +94,22 @@ def get(sha256: str) -> dict | None:
 def put(sha256: str, result: dict) -> None:
     """Store a scan result (block=True/False, reason, layer)."""
     try:
-        with _db() as con:
-            con.execute(
-                "INSERT INTO cache (sha256, result, ts) VALUES (?,?,?)"
-                " ON CONFLICT(sha256) DO UPDATE SET"
-                "   result=excluded.result, ts=excluded.ts",
-                (sha256, json.dumps(result), time.time()),
-            )
+        pool = _get_pool()
+        if pool is None:
+            return
+        conn = pool.getconn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    INSERT INTO scan_cache (sha256, result, ts)
+                    VALUES (%s, %s, %s)
+                    ON CONFLICT (sha256) DO UPDATE SET
+                        result = EXCLUDED.result,
+                        ts     = EXCLUDED.ts
+                """, (sha256, json.dumps(result), time.time()))
+            conn.commit()
+        finally:
+            pool.putconn(conn)
     except Exception:
         pass
 
@@ -63,8 +117,16 @@ def put(sha256: str, result: dict) -> None:
 def prune() -> None:
     """Delete expired rows (call periodically to keep DB small)."""
     try:
+        pool = _get_pool()
+        if pool is None:
+            return
         cutoff = time.time() - CACHE_TTL
-        with _db() as con:
-            con.execute("DELETE FROM cache WHERE ts < ?", (cutoff,))
+        conn = pool.getconn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM scan_cache WHERE ts < %s", (cutoff,))
+            conn.commit()
+        finally:
+            pool.putconn(conn)
     except Exception:
         pass

@@ -46,7 +46,7 @@ class ScanConfig:
             archive_scan=flag("ARCHIVE_SCAN", "true"),
             archive_max_mb=float(os.getenv("ARCHIVE_MAX_MB", "50") or "50"),
             block_encrypted=flag("BLOCK_ENCRYPTED_ARCHIVES", "true"),
-            block_uninspectable=flag("BLOCK_UNINSPECTABLE", "true"),
+            block_uninspectable=flag("BLOCK_UNINSPECTABLE", "false"),
             doc_scan=flag("DOC_SCAN", "true"),
             doc_max_mb=float(os.getenv("DOC_MAX_MB", "20") or "20"),
             vt_enabled=flag("VT_SCAN", "false") and bool(api),
@@ -110,8 +110,7 @@ async def scan_file(
         import archives as _arch
         if not _arch.can_inspect(filename):
             ext = (filename or "").rsplit(".", 1)[-1].upper() if "." in (filename or "") else "archive"
-            uninsp_msg = (f"archive ប្រភេទ {ext} — scan ខាងក្នុងមិនបាន "
-                          f"(Zero Trust: block; ទាក់ទង @sokhunmao បើ file ល្អ)")
+            uninsp_msg = f"archive ប្រភេទ {ext} — scan ខាងក្នុងមិនបាន (Zero Trust: block)"
             if cfg.block_uninspectable:
                 return Verdict(True, uninsp_msg, layer="archive")
             else:
@@ -157,12 +156,14 @@ async def scan_file(
     # ---- Layer 1.5: content magic bytes (catches a renamed/disguised
     #      executable, e.g. malware.exe sent as "photo.jpg"). Cheap: uses the
     #      already-downloaded data, or fetches just the first bytes. ----
+    _fetched_head: Optional[bytes] = None  # cached so Layer 2.9 can reuse it
     if not skip_name_rules:
         import archives
         head = (data[:64] if data else None)
         if head is None and head_loader is not None:
             try:
-                head = await head_loader()
+                _fetched_head = await head_loader()
+                head = _fetched_head
             except Exception as e:  # noqa: BLE001
                 log.warning("head fetch failed: %s", e)
                 head = None
@@ -224,10 +225,18 @@ async def scan_file(
         yara_block, yara_reason = yara_scan.check(data)
         if yara_block:
             return Verdict(True, yara_reason, layer="yara")
-    elif not want_yara and head_loader is not None and not skip_name_rules:
-        # File too large for full download — stream first 1 MB and run YARA on it.
+    elif not want_yara and not skip_name_rules:
+        # File too large for full YARA — run on first 1 MB only.
+        # Prefer data already in memory; fall back to cached head; last resort: re-fetch.
         try:
-            large_head = await head_loader()
+            if data is not None:
+                large_head = data[:1024 * 1024]
+            elif _fetched_head is not None:
+                large_head = _fetched_head
+            elif head_loader is not None:
+                large_head = await head_loader()
+            else:
+                large_head = None
             if large_head and len(large_head) > 64:
                 import yara_scan
                 yara_block, yara_reason = yara_scan.check(large_head)
