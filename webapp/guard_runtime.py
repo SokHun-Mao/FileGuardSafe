@@ -126,6 +126,15 @@ def _attach(client: TelegramClient) -> None:
             lb, lr, _ = await links.scan_text_async(msg.message)
             if lb:
                 reason, name, blocked = lr, "(link)", True
+            elif lr.startswith("suspicious link:") and event.is_private:
+                # Score=2: suspicious but not certain — warn without deleting
+                try:
+                    await client.send_message(
+                        event.chat_id,
+                        f"⚠️ Link គួរសង្ស័យ — កុំ click បើអ្នកមិនស្គាល់!\n{lr}"
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
 
         if not blocked:
             return

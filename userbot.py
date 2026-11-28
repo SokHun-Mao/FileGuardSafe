@@ -234,6 +234,15 @@ async def _handle(client: TelegramClient, event) -> None:
             if not message.file:
                 safe_name = "(link in message)"
             blocked = True
+        elif link_reason.startswith("suspicious link:") and event.is_private:
+            # Score=2: suspicious but not certain — warn without deleting
+            try:
+                await client.send_message(
+                    event.chat_id,
+                    f"⚠️ Link គួរសង្ស័យ — កុំ click បើអ្នកមិនស្គាល់!\n{link_reason}"
+                )
+            except Exception:  # noqa: BLE001
+                pass
 
     if not blocked:
         return

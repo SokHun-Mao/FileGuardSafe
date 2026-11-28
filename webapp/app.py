@@ -21,6 +21,7 @@ import hmac
 import logging
 import os
 import time
+import re
 from urllib.parse import parse_qsl
 
 from fastapi import FastAPI, HTTPException, Request
@@ -59,7 +60,7 @@ _pending: dict[int, dict] = {}  # user_id -> {client, phone, phone_code_hash}
 # --------------------------------------------------------------------------
 # Telegram Mini App auth
 # --------------------------------------------------------------------------
-INITDATA_MAX_AGE = int(os.getenv("INITDATA_MAX_AGE", "86400"))  # 24h
+INITDATA_MAX_AGE = int(os.getenv("INITDATA_MAX_AGE", "3600"))  # 1h (was 24h)
 
 
 def verify_init_data(init_data: str) -> dict:
@@ -135,7 +136,8 @@ async def send_code(req: CodeReq):
     if not API_POOL:
         raise HTTPException(500, "API_ID/API_HASH not configured")
 
-    phone_key = req.phone.strip()
+    # Normalize phone: strip spaces so +855 12 345 678 == +85512345678
+    phone_key = re.sub(r"\s+", "", req.phone.strip())
 
     # ---- Guard: if this user already HAS a registered+active session,
     #      their phone is known — reject a request for a DIFFERENT phone.
@@ -293,7 +295,21 @@ async def terms():
 
 @app.get("/healthz")
 async def healthz():
-    return {"ok": True, "tenants_running": manager.count()}
+    # Return minimal info — don't expose tenant count without auth
+    return {"ok": True}
+
+
+@app.on_event("startup")
+async def _start_background_tasks():
+    """Periodic sweep of abandoned pending logins (no background timer otherwise)."""
+    import asyncio
+
+    async def _sweeper():
+        while True:
+            await asyncio.sleep(PENDING_TTL)
+            await _sweep_pending()
+
+    asyncio.create_task(_sweeper())
 
 
 @app.on_event("startup")
