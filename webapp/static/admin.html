@@ -204,7 +204,14 @@ body{font-family:-apple-system,"Segoe UI",system-ui,sans-serif;color:var(--fg);b
     <div class="tcard">
       <div class="tcard-hdr"><div class="tcard-title">📢 Broadcast Message</div></div>
       <div class="bc-form">
-        <textarea id="bcMsg" placeholder="ដាក់ message ត្រូវ broadcast ទៅ tenant ទាំងអស់…&#10;Support HTML: &lt;b&gt;bold&lt;/b&gt; &lt;i&gt;italic&lt;/i&gt;"></textarea>
+        <textarea id="bcMsg" placeholder="ដាក់ message ត្រូវ broadcast ទៅ tenant ទាំងអស់…"></textarea>
+        <div style="margin-top:7px;font-size:11px;color:var(--muted);line-height:1.6">
+          💡 Support HTML Telegram:
+          <code style="background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px;font-size:10.5px">&lt;b&gt;bold&lt;/b&gt;</code>
+          <code style="background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px;font-size:10.5px">&lt;i&gt;italic&lt;/i&gt;</code>
+          <code style="background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px;font-size:10.5px">&lt;code&gt;code&lt;/code&gt;</code>
+          <code style="background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px;font-size:10.5px">&lt;a href="..."&gt;link&lt;/a&gt;</code>
+        </div>
         <button class="bc-btn" id="bcBtn" onclick="doBroadcast()">📢 Send to All Tenants</button>
         <div class="bc-result" id="bcResult"></div>
       </div>
