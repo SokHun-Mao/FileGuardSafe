@@ -32,16 +32,23 @@ async def main() -> None:
     if not API_ID or not API_HASH:
         raise SystemExit("Set API_ID and API_HASH in .env.userbot first.")
 
+    # StringSession() with NO argument = a brand-new, dedicated login with its
+    # own auth key. This must be used ONLY on the server (Render). Do not also
+    # run userbot.py locally with the same session, or Telegram will invalidate
+    # the key (AuthKeyDuplicatedError).
     async with TelegramClient(StringSession(), API_ID, API_HASH) as client:
         await client.start(phone=PHONE or None)
         me = await client.get_me()
         string = client.session.save()
+        with open("session_string.txt", "w", encoding="utf-8") as f:
+            f.write(string)
         print("\n" + "=" * 60)
         print(f"Logged in as: {me.first_name} (id={me.id})")
         print("=" * 60)
-        print("\nYour SESSION_STRING (keep it SECRET — do not share):\n")
-        print(string)
-        print("\nCopy it into Render -> Environment -> SESSION_STRING\n")
+        print("\n[OK] A NEW dedicated SESSION_STRING was saved to:")
+        print("     session_string.txt")
+        print("\nUse it ONLY on Render (Environment -> SESSION_STRING).")
+        print("Do NOT run userbot.py locally with it at the same time.\n")
 
 
 if __name__ == "__main__":
