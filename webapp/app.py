@@ -356,12 +356,55 @@ async def admin_stats(init_data: str):
 async def admin_tenants(init_data: str):
     user = verify_init_data(init_data)
     _require_owner(user)
-    return {"tenants": storage.all_tenants()}
+    tenants = storage.all_tenants()
+    for t in tenants:
+        t["running"] = manager.is_running(t["user_id"])
+    return {"tenants": tenants}
+
+
+@app.post("/api/admin/start/{uid}")
+async def admin_start(uid: int, req: AuthReq):
+    user = verify_init_data(req.init_data)
+    _require_owner(user)
+    s = storage.get_session(uid)
+    if not s:
+        raise HTTPException(404, "tenant not found")
+    t = storage.get_tenant(uid)
+    api_id = (t or {}).get("api_id") or API_ID
+    storage.set_active(uid, True)
+    try:
+        ok = await manager.start(uid, s, api_id, api_hash_for(api_id))
+    except CapacityError:
+        raise HTTPException(503, "platform ពេញ")
+    return {"ok": ok}
+
+
+@app.post("/api/admin/stop/{uid}")
+async def admin_stop(uid: int, req: AuthReq):
+    user = verify_init_data(req.init_data)
+    _require_owner(user)
+    await manager.stop(uid)
+    storage.set_active(uid, False)
+    return {"ok": True}
+
+
+@app.delete("/api/admin/tenant/{uid}")
+async def admin_delete_tenant(uid: int, init_data: str):
+    user = verify_init_data(init_data)
+    _require_owner(user)
+    await manager.stop(uid)
+    storage.delete_tenant(uid)
+    return {"ok": True}
 
 
 @app.get("/")
 async def index():
     return FileResponse(os.path.join(HERE, "static", "index.html"))
+
+
+@app.get("/admin")
+async def admin_page():
+    return FileResponse(os.path.join(HERE, "static", "admin.html"))
 
 
 @app.get("/terms")
