@@ -86,9 +86,14 @@ DANGEROUS_MIME_TYPES: set[str] = {
 }
 
 
+def _sanitize(filename: str) -> str:
+    """Strip control characters / null bytes that could confuse ext parsing."""
+    return re.sub(r"[\x00-\x1f\x7f]", "", filename or "").strip()
+
+
 def _split_ext(filename: str) -> str:
     """Return the final lower-case extension, handling double extensions."""
-    name = (filename or "").strip().lower()
+    name = _sanitize(filename).lower()
     _, ext = os.path.splitext(name)
     return ext
 
@@ -116,7 +121,8 @@ def check_file(filename: str | None, mime_type: str | None) -> tuple[bool, str]:
 
     Returns (block, reason). `reason` is a short human-readable string.
     """
-    name = filename or ""
+    # Sanitize first — strip null bytes / control chars that bypass ext parsing.
+    name = _sanitize(filename or "")
     ext = _split_ext(name)
     mime = (mime_type or "").strip().lower()
 
@@ -128,15 +134,15 @@ def check_file(filename: str | None, mime_type: str | None) -> tuple[bool, str]:
     if mime in DANGEROUS_MIME_TYPES:
         return True, f"ខ្លឹមសារ executable ({mime})"
 
-    # 3) Double-extension trick, e.g. "invoice.pdf.exe" or "photo.jpg.scr".
-    #    If any non-final segment is a known-safe doc but the final is risky,
-    #    _split_ext already caught the final one. Here we catch names that
-    #    bury a dangerous extension before a trailing dot/space padding.
-    stripped = name.strip().rstrip(". ").lower()
-    if stripped != name.lower():
-        inner_ext = _split_ext(stripped)
-        if inner_ext in DANGEROUS_EXTENSIONS:
-            return True, f"ឯកសារក្លែងឈ្មោះ ({inner_ext})"
+    # 3) Scan ALL dot-segments for a hidden dangerous extension.
+    #    Catches: "evil.exe\x00.pdf" (null-byte → "evil.exe.pdf"),
+    #             "invoice.pdf.exe", "photo.jpg.scr", etc.
+    parts = name.lower().split(".")
+    for part in parts[1:]:   # skip the basename before the first dot
+        candidate = "." + part.strip()
+        if candidate in DANGEROUS_EXTENSIONS:
+            if candidate != ext:   # avoid double-reporting the final ext
+                return True, f"ឯកសារក្លែងឈ្មោះ ({candidate})"
 
     # 4) Archives: flagged but not auto-blocked by default. The bot caller
     #    decides. We report it so the caller can log / warn.
