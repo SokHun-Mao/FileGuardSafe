@@ -35,21 +35,36 @@ DANGEROUS_EXTENSIONS: set[str] = {
 # NOTE: VirusTotal scans by file content, so it catches malware in ANY of these
 # — and any NOT listed here — regardless of the extension or a renamed one.
 ARCHIVE_EXTENSIONS: set[str] = {
-    # ZIP family (openable: see archives.py magic-byte detection)
-    ".zip", ".zipx", ".war", ".ear", ".apkm", ".xpi", ".crx",
-    ".nupkg", ".whl", ".egg", ".epub", ".odt", ".ods", ".odp", ".kmz",
-    # 7-Zip / RAR
-    ".7z", ".rar", ".r00", ".r01", ".rev",
-    # TAR family (openable)
-    ".tar", ".gz", ".tgz", ".bz2", ".tbz", ".tbz2", ".xz", ".txz",
-    ".lz", ".tlz", ".lzma", ".lz4", ".zst", ".tzst", ".taz", ".z",
-    # Classic / Unix / others
+    # --- ZIP family (openable; also detected by PK magic bytes) ---
+    ".zip", ".zipx", ".war", ".ear", ".xpi", ".crx", ".nupkg", ".whl",
+    ".egg", ".epub", ".odt", ".ods", ".odp", ".odg", ".otp", ".kmz",
+    ".vsix", ".appx", ".appxbundle", ".cbz", ".apkm", ".apks", ".aab",
+    ".maff", ".wgt", ".usdz", ".oxps", ".xps",
+    # --- 7-Zip / RAR ---
+    ".7z", ".s7z", ".rar", ".rev", ".cb7", ".cbr",
+    # --- TAR + compression (openable) ---
+    ".tar", ".gz", ".tgz", ".taz", ".bz2", ".tbz", ".tbz2", ".tb2",
+    ".xz", ".txz", ".lz", ".tlz", ".lzma", ".lz4", ".zst", ".zstd",
+    ".tzst", ".br", ".lzo", ".tzo", ".sz", ".z", ".cpgz", ".lrz",
+    ".lzip", ".plzip", ".rz",
+    # --- Classic / Unix / proprietary ---
     ".cab", ".ace", ".lzh", ".lha", ".arj", ".arc", ".alz", ".zoo",
-    ".cpio", ".xar", ".wim", ".swm", ".esd", ".dar", ".pak", ".pea",
-    ".sit", ".sitx", ".sea", ".uue", ".b64",
-    # Linux packages (containers of files)
-    ".deb", ".rpm",
-    # Split-archive part files
+    ".cpio", ".xar", ".pea", ".sit", ".sitx", ".sea", ".hqx", ".uue",
+    ".uu", ".b64", ".yenc", ".sqx", ".dgc", ".ha", ".hki", ".ice",
+    ".paq", ".zpaq", ".lrzip", ".afa", ".bh", ".kgb", ".lqr", ".lzx",
+    ".pim", ".qda", ".sen", ".shk", ".yz1", ".zap", ".zz", ".freearc",
+    ".gca", ".pit", ".sqz", ".ba", ".dz", ".jic", ".lbr", ".rnc", ".wrp",
+    # --- Disk images (file containers) ---
+    ".wim", ".swm", ".esd", ".dwm", ".nrg", ".mdf", ".mds", ".cue",
+    ".toast", ".vmdk", ".vdi", ".qcow", ".qcow2", ".cdi", ".ccd",
+    ".dar", ".cif", ".fcd", ".gi", ".pdi", ".b5t", ".b6t", ".bwt",
+    # --- Linux / app packages (containers of files) ---
+    ".deb", ".rpm", ".snap", ".flatpak", ".pkgtar",
+    # --- Android / mobile extras (.apk/.xapk/.ipa are dangerous installers) ---
+    ".obb",
+    # --- eBook / comic containers ---
+    ".cbt", ".cba",
+    # --- Split / multi-volume part files (plus regex in is_archive) ---
     ".001", ".002", ".003", ".z01", ".z02", ".part1", ".part01",
 }
 
