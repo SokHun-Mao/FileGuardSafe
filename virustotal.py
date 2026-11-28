@@ -53,7 +53,7 @@ async def scan_bytes(
     api_key: str,
     *,
     upload_unknown: bool = False,
-    timeout: float = 30.0,
+    timeout: float = 12.0,
 ) -> VTResult:
     """Look up a file on VirusTotal by hash; optionally upload if unknown."""
     if not api_key:
@@ -118,8 +118,8 @@ async def _upload_and_wait(client, data, headers, digest) -> VTResult:
             return VTResult(False, note=f"upload HTTP {up.status_code}")
         analysis_id = up.json()["data"]["id"]
 
-        for _ in range(10):  # ~ up to 50s
-            await asyncio.sleep(5)
+        for _ in range(6):  # ~ up to 24s (kept short so scans stay responsive)
+            await asyncio.sleep(4)
             a = await client.get(f"{VT_BASE}/analyses/{analysis_id}", headers=headers)
             if a.status_code != 200:
                 continue
