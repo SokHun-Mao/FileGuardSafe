@@ -93,16 +93,16 @@
     <div class="badge">🔒 Encrypted · មិនអាន message</div>
   </div>
 
-  <!-- STATUS -->
-  <div class="card" id="statusCard">
+  <!-- STATUS (only shown once the account is registered) -->
+  <div class="card hidden" id="statusCard">
     <div class="status"><span class="dot off" id="dot"></span><span class="status-txt" id="statusText">កំពុងពិនិត្យ…</span></div>
     <div class="status-sub" id="statusSub"></div>
     <button id="startBtn" class="hidden">▶ បើកការពារ</button>
     <button id="stopBtn" class="stop hidden">⏹ បិទការពារ</button>
   </div>
 
-  <!-- ONBOARD -->
-  <div class="card hidden" id="onboard">
+  <!-- ONBOARD (shown by default; hidden once registered) -->
+  <div class="card" id="onboard">
     <div id="step1" class="fade">
       <label>លេខទូរស័ព្ទ Telegram</label>
       <input id="phone" type="tel" inputmode="tel" placeholder="+855 12 345 678">
@@ -145,12 +145,16 @@ async function api(path, body){
 }
 
 function showStatus(running, registered){
-  $("#dot").className = "dot " + (running?"on":"off");
-  $("#statusText").textContent = running ? "កំពុងការពារ" : "មិនកំពុងការពារ";
-  $("#statusSub").textContent = running ? "account អ្នកត្រូវបានការពារ 24/7 ✓" : (registered?"ចុច បើកការពារ ដើម្បីចាប់ផ្ដើម":"");
-  $("#startBtn").classList.toggle("hidden", running || !registered);
-  $("#stopBtn").classList.toggle("hidden", !running);
+  // Status card only appears once the user has registered; new users just see
+  // the clean onboarding form (no red "not protecting" banner).
+  $("#statusCard").classList.toggle("hidden", !registered);
   $("#onboard").classList.toggle("hidden", registered);
+  if(!registered) return;
+  $("#dot").className = "dot " + (running?"on":"off");
+  $("#statusText").textContent = running ? "កំពុងការពារ" : "ផ្អាកការពារ";
+  $("#statusSub").textContent = running ? "account អ្នកត្រូវបានការពារ 24/7 ✓" : "ចុច បើកការពារ ដើម្បីចាប់ផ្ដើមវិញ";
+  $("#startBtn").classList.toggle("hidden", running);
+  $("#stopBtn").classList.toggle("hidden", !running);
 }
 
 async function refresh(){
@@ -158,7 +162,7 @@ async function refresh(){
     const r = await fetch("/api/status?init_data="+encodeURIComponent(initData));
     const s = await r.json();
     showStatus(s.running, s.registered);
-  }catch(e){ $("#statusText").textContent = "ត្រៀមរួច"; }
+  }catch(e){ /* keep onboarding visible */ }
 }
 
 function busy(btn,on,txt){ btn.disabled=on; btn.dataset.t=btn.dataset.t||btn.textContent;
