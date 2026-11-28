@@ -120,7 +120,8 @@
     </div>
     <div id="step2" class="hidden fade">
       <label>Code ពី Telegram (5 ខ្ទង់)</label>
-      <input id="code" type="number" inputmode="numeric" placeholder="1 2 3 4 5">
+      <input id="code" type="text" inputmode="numeric" pattern="[0-9]*"
+             autocomplete="one-time-code" maxlength="6" placeholder="1 2 3 4 5">
       <label>2FA Password (បើមាន)</label>
       <input id="pass" type="password" placeholder="ទុកទទេបើគ្មាន">
       <button id="signBtn">✅ បើកការពារ</button>
@@ -201,7 +202,15 @@ $("#signBtn").onclick = async ()=>{
   busy($("#signBtn"),true,"កំពុងបើក…");
   try{
     const r=await api("/api/sign_in",{phone,code,password});
-    if(r.need_password){ $("#err").textContent="ត្រូវការ 2FA password"; }
+    if(r.need_password){
+      $("#err").textContent="ត្រូវការ 2FA password — ដាក់ក្នុងប្រអប់ខាងក្រោម រួចចុចម្ដងទៀត";
+      $("#pass").focus();
+    }
+    else if(r.protected===false){
+      // Logged in, but the guard did not start (platform full / not authorized).
+      tg.showAlert(r.message || "Login បានហើយ តែការពារមិនទាន់ដំណើរការ — សូមទាក់ទង @sokhunmao");
+      await refresh();
+    }
     else{ tg.HapticFeedback&&tg.HapticFeedback.notificationOccurred("success");
       tg.showAlert("✅ បើកការពារជោគជ័យ!"); await refresh(); }
   }catch(e){ $("#err").textContent=e.message||e; }
@@ -209,10 +218,28 @@ $("#signBtn").onclick = async ()=>{
 };
 
 $("#backBtn").onclick = ()=>{ $("#step2").classList.add("hidden"); $("#step1").classList.remove("hidden"); $("#err").textContent=""; };
-$("#startBtn").onclick = async ()=>{ busy($("#startBtn"),true); try{await api("/api/start");}catch(e){} await refresh(); busy($("#startBtn"),false); };
-$("#stopBtn").onclick = ()=>{ tg.showConfirm("បិទការពារ account នេះ?", async ok=>{ if(ok){ await api("/api/stop"); refresh(); } }); };
+$("#startBtn").onclick = async ()=>{ busy($("#startBtn"),true);
+  try{ await api("/api/start"); }
+  catch(e){ try{ tg.showAlert(e.message||"មានបញ្ហា — សូមព្យាយាមម្ដងទៀត"); }catch(_){ } }
+  await refresh(); busy($("#startBtn"),false); };
+$("#stopBtn").onclick = ()=>{ tg.showConfirm("បិទការពារ account នេះ?", async ok=>{ if(!ok) return;
+  busy($("#stopBtn"),true);
+  try{ await api("/api/stop"); }
+  catch(e){ try{ tg.showAlert(e.message||"មានបញ្ហា"); }catch(_){ } }
+  await refresh(); busy($("#stopBtn"),false); }); };
 
-refresh();
+if(!initData){
+  // Opened outside Telegram (or launched without signed data) — every API call
+  // would 401. Show a clear instruction instead of cryptic errors.
+  $("#onboard").innerHTML =
+    '<div class="status-sub" style="font-size:14px;line-height:1.75;color:#cdd8e8">'
+    + '⚠️ សូមបើក <b>FileGuard</b> ពីក្នុង <b>Telegram</b> ផ្ទាល់<br>'
+    + '(ចុច Menu ▸ FileGuard ឬ ប៊ូតុង Mini App)។<br><br>'
+    + 'ទំព័រនេះដំណើរការតែក្នុង Telegram ប៉ុណ្ណោះ។</div>';
+  $("#statusCard").classList.add("hidden");
+}else{
+  refresh();
+}
 </script>
 </body>
 </html>
