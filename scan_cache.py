@@ -22,7 +22,7 @@ _pool_lock = threading.Lock()
 
 
 def _ensure_ssl(url: str) -> str:
-    if "sslmode" not in url and "supabase" in url:
+    if "sslmode" not in url and url.startswith(("postgres://", "postgresql://")):
         sep = "&" if "?" in url else "?"
         return url + sep + "sslmode=require"
     return url

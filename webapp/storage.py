@@ -1,4 +1,4 @@
-"""Encrypted tenant storage — PostgreSQL backend (Supabase-compatible).
+"""Encrypted tenant storage — PostgreSQL backend.
 
 Schema is auto-created on first connection.
 Set DATABASE_URL to the Postgres connection string — never hardcode it:
@@ -32,8 +32,8 @@ _pool_lock = threading.Lock()
 
 
 def _ensure_ssl(url: str) -> str:
-    """Append sslmode=require for Supabase if not already present."""
-    if "sslmode" not in url and "supabase" in url:
+    """Append sslmode=require for any hosted Postgres if not already present."""
+    if "sslmode" not in url and url.startswith(("postgres://", "postgresql://")):
         sep = "&" if "?" in url else "?"
         return url + sep + "sslmode=require"
     return url
