@@ -189,16 +189,38 @@ async def scan_file(
         if d_block:
             return Verdict(True, d_reason, layer="document")
 
-    # ---- Layer 3: VirusTotal content scan ----
-    if want_vt and data is not None:
-        import virustotal
-        res = await virustotal.scan_bytes(
-            data, cfg.vt_api_key, upload_unknown=cfg.vt_upload_unknown
-        )
-        if res.found and res.is_dangerous:
-            return Verdict(True, res.summary(), detail=res.permalink, layer="virustotal")
-        if res.found:
-            log.info("VirusTotal clean: %s", res.summary())
+    # ---- Layer 3: Hash lookup + VirusTotal content scan ----
+    # Order: SHA-256 cache → MalwareBazaar (free/unlimited) → VirusTotal (quota).
+    # MB catches known malware for free; VT only runs for new/unknown files.
+    if (want_vt or True) and data is not None:
+        import scan_cache, malwarebazaar
+        digest = scan_cache.sha256_of(data)
+
+        cached = scan_cache.get(digest)
+        if cached is not None:
+            if cached.get("block"):
+                return Verdict(True, cached["reason"], layer=cached.get("layer", "cache"))
+            log.info("cache hit (clean): %s…", digest[:16])
+        else:
+            # MalwareBazaar: free hash lookup, no quota consumed
+            mb_block, mb_reason = await malwarebazaar.lookup(digest)
+            if mb_block:
+                scan_cache.put(digest, {"block": True, "reason": mb_reason, "layer": "malwarebazaar"})
+                return Verdict(True, mb_reason, layer="malwarebazaar")
+
+            # VirusTotal: only when enabled + quota available
+            if want_vt:
+                import virustotal
+                res = await virustotal.scan_bytes(
+                    data, cfg.vt_api_key, upload_unknown=cfg.vt_upload_unknown
+                )
+                if res.found and res.is_dangerous:
+                    reason = res.summary()
+                    scan_cache.put(digest, {"block": True, "reason": reason, "layer": "virustotal"})
+                    return Verdict(True, reason, detail=res.permalink, layer="virustotal")
+                if res.found:
+                    log.info("VirusTotal clean: %s", res.summary())
+                    scan_cache.put(digest, {"block": False, "reason": "clean", "layer": "virustotal"})
 
     # Archive that we chose to keep but couldn't deep-scan -> allow, but note it.
     if is_archive and cfg.keep_archives:
