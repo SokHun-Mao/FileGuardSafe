@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import asyncio
 
 from telethon import TelegramClient, events
+from telethon.errors import FloodWaitError
 from telethon.sessions import StringSession
 
 import links
@@ -192,11 +193,17 @@ def _attach(client: TelegramClient, sem: asyncio.Semaphore, uid: int) -> None:
             return
 
         deleted = False
-        try:
-            await client.delete_messages(event.chat_id, [msg.id], revoke=True)
-            deleted = True
-        except Exception as e:  # noqa: BLE001
-            log.warning("delete failed: %s", e)
+        for _attempt in range(3):
+            try:
+                await client.delete_messages(event.chat_id, [msg.id], revoke=True)
+                deleted = True
+                break
+            except FloodWaitError as e:
+                log.warning("delete FloodWait %ss — retrying", e.seconds)
+                await asyncio.sleep(min(e.seconds + 1, 30))
+            except Exception as e:  # noqa: BLE001
+                log.warning("delete failed: %s", e)
+                break
         if event.is_private:
             try:
                 if deleted:
