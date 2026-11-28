@@ -37,7 +37,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 
 ```bash
 pip install -r webapp/requirements.txt
-uvicorn webapp.app:app --host 0.0.0.0 --port 8000
+python -m uvicorn webapp.app:app --host 0.0.0.0 --port 8000
 ```
 Open `http://localhost:8000/` (inside Telegram for a real login).
 
@@ -45,7 +45,7 @@ Open `http://localhost:8000/` (inside Telegram for a real login).
 
 - New **Web Service**, repo root (NOT a subdir — it imports the core scanner).
 - Build: `pip install -r webapp/requirements.txt`
-- Start: `uvicorn webapp.app:app --host 0.0.0.0 --port $PORT`
+- Start: `python -m uvicorn webapp.app:app --host 0.0.0.0 --port $PORT`
 - Set env: `API_ID API_HASH BOT_TOKEN FERNET_KEY` (+ VT_* optional).
 - Point the BotFather Mini App URL at the service URL.
 
