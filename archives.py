@@ -31,6 +31,25 @@ log = logging.getLogger("archives")
 MAX_ENTRIES = 2000
 MAX_TOTAL_UNCOMPRESSED = 500 * 1024 * 1024  # 500 MB safety cap
 HEAD_BYTES = 18  # how many leading bytes of each inner file we read
+MAX_DEPTH = 4                         # how deep we recurse into nested archives
+NESTED_MAX = 50 * 1024 * 1024         # don't unpack a nested archive bigger than this
+
+# Magic bytes that mark a file as itself being an archive (for nesting).
+_ARCHIVE_MAGIC = (
+    b"PK",                 # zip
+    b"7z\xbc\xaf\x27\x1c",  # 7z
+    b"\x1f\x8b",           # gzip
+    b"BZh",                # bzip2
+    b"\xfd7zXZ\x00",       # xz
+    b"Rar!",               # rar
+    b"ustar",              # tar (offset 257, approximated)
+)
+
+
+def _looks_nested_archive(name: str, head: bytes) -> bool:
+    if rules.is_archive(name):
+        return True
+    return any(head.startswith(m) for m in _ARCHIVE_MAGIC)
 
 # ZIP-family (all are ZIP containers; also caught by the PK magic bytes).
 ZIP_EXTS = {
@@ -93,7 +112,7 @@ def _check_entry(inner_name: str, head: bytes) -> tuple[bool, str]:
 
 
 def inspect_archive(filename: str | None, data: bytes,
-                    block_encrypted: bool = True) -> tuple[bool, str]:
+                    block_encrypted: bool = True, depth: int = 0) -> tuple[bool, str]:
     ext = _ext(filename or "")
 
     # ---- ZIP family ----
@@ -119,6 +138,18 @@ def inspect_archive(filename: str | None, data: bytes,
                     block, reason = _check_entry(info.filename, head)
                     if block:
                         return True, reason
+                    # Nested archive (zip in zip ...) — recurse with a depth cap.
+                    if (depth < MAX_DEPTH and _looks_nested_archive(info.filename, head)
+                            and 0 < info.file_size <= NESTED_MAX):
+                        try:
+                            inner = zf.read(info)
+                        except Exception:  # noqa: BLE001
+                            inner = None
+                        if inner:
+                            nb, nr = inspect_archive(info.filename, inner,
+                                                     block_encrypted, depth + 1)
+                            if nb:
+                                return True, f"nested → {nr}"
                 return False, "archive contents look clean"
         except zipfile.BadZipFile:
             return False, "not a valid zip / cannot inspect"
@@ -139,15 +170,25 @@ def inspect_archive(filename: str | None, data: bytes,
                     return True, "archive too large when unpacked (possible bomb)"
                 for m in members:
                     head = b""
+                    inner = None
                     try:
                         fp = tf.extractfile(m)
                         if fp is not None:
-                            head = fp.read(HEAD_BYTES)
+                            if (depth < MAX_DEPTH and 0 < m.size <= NESTED_MAX):
+                                inner = fp.read(NESTED_MAX + 1)
+                                head = inner[:HEAD_BYTES]
+                            else:
+                                head = fp.read(HEAD_BYTES)
                     except Exception:  # noqa: BLE001
                         pass
                     block, reason = _check_entry(m.name, head)
                     if block:
                         return True, reason
+                    if (inner is not None and depth < MAX_DEPTH
+                            and _looks_nested_archive(m.name, head)):
+                        nb, nr = inspect_archive(m.name, inner, block_encrypted, depth + 1)
+                        if nb:
+                            return True, f"nested → {nr}"
                 return False, "archive contents look clean"
         except tarfile.TarError:
             return False, "not a valid tar / cannot inspect"
