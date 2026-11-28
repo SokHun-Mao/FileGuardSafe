@@ -53,10 +53,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 app = FastAPI(title="FileGuard Platform")
 manager = TenantManager()
-_pending: dict[int, dict] = {}      # user_id -> {client, phone, phone_code_hash}
-_code_sent_at: dict[int, float] = {}  # user_id -> timestamp of last send_code
+_pending: dict[int, dict] = {}         # user_id -> {client, phone, phone_code_hash}
+_code_sent_at: dict[int, float] = {}   # user_id  -> timestamp (per-user cooldown)
+_phone_code_at: dict[str, float] = {}  # phone    -> timestamp (global per-phone cooldown)
 
-SEND_CODE_COOLDOWN = int(os.getenv("SEND_CODE_COOLDOWN", "60"))  # seconds
+SEND_CODE_COOLDOWN = int(os.getenv("SEND_CODE_COOLDOWN", "60"))    # per-user, seconds
+PHONE_CODE_COOLDOWN = int(os.getenv("PHONE_CODE_COOLDOWN", "120"))  # per-phone, seconds
 
 
 
@@ -155,12 +157,20 @@ async def send_code(req: CodeReq):
                         uid, phone_key, existing["phone"])
             raise HTTPException(403, "លេខទូរស័ព្ទមិនត្រូវគ្នា — ទាក់ទង @sokhunmao")
 
-    # Per-user cooldown: prevent the same user from flooding send_code
-    # (accidental double-click, Mini App retry loop, or malicious replay).
-    last = _code_sent_at.get(uid, 0)
-    wait = SEND_CODE_COOLDOWN - (time.time() - last)
-    if wait > 0:
-        raise HTTPException(429, f"សូមរង់ចាំ {int(wait)} វិនាទី មុន request code ថ្មី")
+    # Per-user cooldown (accidental double-click / retry loop).
+    last_uid = _code_sent_at.get(uid, 0)
+    wait_uid = SEND_CODE_COOLDOWN - (time.time() - last_uid)
+    if wait_uid > 0:
+        raise HTTPException(429, f"សូមរង់ចាំ {int(wait_uid)} វិនាទី មុន request code ថ្មី")
+
+    # Global per-phone cooldown — blocks ANY Telegram user from requesting a
+    # code for the SAME phone number within the window.  This stops an attacker
+    # who opens the Mini App and types someone else's phone to harvest their code.
+    last_ph = _phone_code_at.get(phone_key, 0)
+    wait_ph = PHONE_CODE_COOLDOWN - (time.time() - last_ph)
+    if wait_ph > 0:
+        log.warning("send_code: phone=%s blocked by global cooldown (uid=%s)", phone_key, uid)
+        raise HTTPException(429, f"លេខទូរស័ព្ទនេះទទួល code ហើយ — សូមរង់ចាំ {int(wait_ph)} វិនាទី")
 
     await _sweep_pending()
     # Clean up any earlier pending login for this user (avoids leaked clients).
@@ -191,6 +201,7 @@ async def send_code(req: CodeReq):
                      "phone_code_hash": sent.phone_code_hash, "ts": now,
                      "awaiting_password": False, "api_id": api_id}
     _code_sent_at[uid] = now
+    _phone_code_at[phone_key] = now
     return {"ok": True, "message": "Telegram បានផ្ញើ code"}
 
 
