@@ -191,13 +191,23 @@ def _attach(client: TelegramClient, sem: asyncio.Semaphore, uid: int) -> None:
         if not blocked:
             return
 
+        deleted = False
         try:
             await client.delete_messages(event.chat_id, [msg.id], revoke=True)
+            deleted = True
         except Exception as e:  # noqa: BLE001
             log.warning("delete failed: %s", e)
         if event.is_private:
             try:
-                await client.send_message(event.chat_id, WARN.format(name=name, reason=reason))
+                if deleted:
+                    await client.send_message(event.chat_id, WARN.format(name=name, reason=reason))
+                else:
+                    await client.send_message(
+                        event.chat_id,
+                        f"⚠️ FileGuard រកឃើញ file គ្រោះថ្នាក់ ប៉ុន្តែ**លុបមិនបាន**!\n"
+                        f"ឈ្មោះ៖ {name}\nមូលហេតុ៖ {reason}\n"
+                        f"⛔ **កុំ download** ឬ open file នេះ!"
+                    )
             except Exception:  # noqa: BLE001
                 pass
         log.warning("BLOCKED name=%r reason=%r chat=%s", name, reason, event.chat_id)
