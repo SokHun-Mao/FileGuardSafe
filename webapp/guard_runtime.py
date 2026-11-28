@@ -182,25 +182,21 @@ def _attach(client: TelegramClient, sem: asyncio.Semaphore, uid: int) -> None:
                 log.info("WARNED (kept) name=%r chat=%s", name, event.chat_id)
                 return
 
-        # ---- Photo scan (magic bytes + YARA on steganographic payload) ----
+        # ---- Photo scan: magic bytes only (catches executables disguised as images) ----
+        # YARA is intentionally NOT run on photos — steganography rules produce
+        # too many false positives on normal JPEG/PNG data.
         if not blocked and getattr(msg, "photo", None) is not None and event.is_private:
             try:
                 head_bytes = b""
                 async for _ch in client.iter_download(msg, request_size=65536):
-                    head_bytes = bytes(_ch)[:1024 * 1024]
+                    head_bytes = bytes(_ch)[:64]
                     break
                 if head_bytes:
                     import archives as _arch2
-                    label = _arch2.executable_label(head_bytes[:64])
+                    label = _arch2.executable_label(head_bytes)
                     if label:
                         reason = f"Photo ជា executable លាក់ — {label}"
                         name, blocked = "(photo)", True
-                    if not blocked:
-                        import yara_scan as _ys2
-                        yb, yr = _ys2.check(head_bytes)
-                        if yb:
-                            reason = f"Photo: {yr}"
-                            name, blocked = "(photo)", True
             except Exception:  # noqa: BLE001
                 pass
 
