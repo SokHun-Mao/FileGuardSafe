@@ -204,7 +204,14 @@ async def scan_file(
         if pe_block:
             return Verdict(True, pe_reason, layer="pe-analysis")
 
-    # ---- Layer 2.8: YARA rules (offline, no API, no limit) ----
+    # ---- Layer 2.8: ClamAV (offline, traditional AV — VPS only) ----
+    if data is not None:
+        import clamav_scan
+        clam_block, clam_reason = clamav_scan.check(data)
+        if clam_block:
+            return Verdict(True, clam_reason, layer="clamav")
+
+    # ---- Layer 2.9: YARA rules (offline, no API, no limit) ----
     if want_yara and data is not None:
         import yara_scan
         yara_block, yara_reason = yara_scan.check(data)
