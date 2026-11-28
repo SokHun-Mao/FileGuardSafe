@@ -4,7 +4,11 @@ No Telegram / network needed."""
 import io
 import zipfile
 
+import io
+import zipfile
+
 import archives
+import docscan
 import links
 import rules
 
@@ -80,7 +84,28 @@ def main() -> int:
         fails += not ok
         print(f"[{'PASS' if ok else 'FAIL'}] {names} block={block!s:5} ({reason})")
 
-    total = len(FILE_CASES) + len(LINK_CASES) + len(ARCHIVE_CASES)
+    print("\n== documents (PDF / Office) ==")
+    def mkzip(files):
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z:
+            for n, c in files.items():
+                z.writestr(n, c)
+        return b.getvalue()
+    doc_cases = [
+        ("evil.pdf", b"%PDF-1.5\n<< /OpenAction << /S /Launch /F (calc) >> >>", True),
+        ("js.pdf", b"%PDF-1.5\n<< /OpenAction << /S /JavaScript /JS (x) >> >>", True),
+        ("rich.pdf", b"%PDF-1.5\n<< /RichMedia 1 0 R >>", True),
+        ("clean.pdf", b"%PDF-1.5\n<< /Type /Catalog >>\n%%EOF", False),
+        ("macro.docx", mkzip({"word/vbaProject.bin": b"x", "word/document.xml": b"<x/>"}), True),
+        ("clean.docx", mkzip({"word/document.xml": b"<x/>", "[Content_Types].xml": b"<x/>"}), False),
+    ]
+    for name, data, expect in doc_cases:
+        block, reason = docscan.scan_document(name, data)
+        ok = block == expect
+        fails += not ok
+        print(f"[{'PASS' if ok else 'FAIL'}] {name:12} block={block!s:5} ({reason[:40]})")
+
+    total = len(FILE_CASES) + len(LINK_CASES) + len(ARCHIVE_CASES) + len(doc_cases)
     print(f"\n{total - fails}/{total} passed")
     return 1 if fails else 0
 

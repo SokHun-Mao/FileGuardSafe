@@ -31,6 +31,12 @@ def _scan_pdf(data: bytes) -> tuple[bool, str]:
     auto_run = (b"/OpenAction" in sample) or (b"/AA" in sample)
     has_launch = b"/Launch" in sample
     has_embed = b"/EmbeddedFile" in sample
+    # extra known exploit / abuse vectors
+    has_richmedia = b"/RichMedia" in sample            # embedded Flash/media
+    has_gotoe = (b"/GoToE" in sample) or (b"/GoToR" in sample)  # launch external
+    has_xfa = b"/XFA" in sample                        # XFA form (exploit vector)
+    has_submitform = b"/SubmitForm" in sample          # exfiltration
+    has_uri = b"/URI" in sample
 
     if has_launch:
         return True, "PDF ដែលបើកកម្មវិធីខាងក្រៅ (/Launch) — គ្រោះថ្នាក់"
@@ -38,6 +44,14 @@ def _scan_pdf(data: bytes) -> tuple[bool, str]:
         return True, "PDF ដែល run JavaScript ស្វ័យប្រវត្តិ (/OpenAction) — គ្រោះថ្នាក់"
     if has_embed and has_js:
         return True, "PDF មាន embedded file + JavaScript — គ្រោះថ្នាក់"
+    if has_richmedia:
+        return True, "PDF មាន embedded media (/RichMedia) — គ្រោះថ្នាក់"
+    if has_gotoe and (has_js or has_embed):
+        return True, "PDF ដែលបើក file ខាងក្រៅ (/GoToE) — គ្រោះថ្នាក់"
+    if has_xfa and has_js:
+        return True, "PDF XFA form + JavaScript — គ្រោះថ្នាក់"
+    if has_js and has_submitform and has_uri:
+        return True, "PDF ដែលផ្ញើទិន្នន័យចេញ (/SubmitForm) — គ្រោះថ្នាក់"
     return False, "pdf looks clean"
 
 
