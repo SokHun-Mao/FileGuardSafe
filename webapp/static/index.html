@@ -105,6 +105,7 @@
     <div class="status-sub" id="statusSub"></div>
     <button id="startBtn" class="hidden">▶ បើកការពារ</button>
     <button id="stopBtn" class="stop hidden">⏹ បិទការពារ</button>
+    <button id="adminBtn" class="ghost hidden" style="margin-top:8px;font-size:13px;padding:10px" onclick="window.location.href='/admin'">⚙️ Admin Panel</button>
   </div>
 
   <!-- ONBOARD (shown by default; hidden once registered) -->
@@ -175,6 +176,7 @@ async function refresh(){
     const r = await fetch("/api/status?init_data="+encodeURIComponent(initData));
     const s = await r.json();
     showStatus(s.running, s.registered);
+    $("#adminBtn").classList.toggle("hidden", !s.is_owner);
   }catch(e){ /* keep onboarding visible */ }
 }
 

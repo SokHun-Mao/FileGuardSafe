@@ -295,6 +295,7 @@ async def status(init_data: str):
         "active": bool(t and t["active"]),
         "running": manager.is_running(uid),
         "plan": (t or {}).get("plan", "free"),
+        "is_owner": bool(OWNER_ID and uid == OWNER_ID),
     }
 
 
