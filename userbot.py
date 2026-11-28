@@ -200,11 +200,16 @@ async def _handle(client: TelegramClient, event) -> None:
             return await client.download_media(message, file=bytes)
 
         async def _head_loader():
-            # Download just the first chunk (~4KB) to read the file's magic
-            # bytes — fast, catches a renamed/disguised executable in FREE mode.
-            async for chunk in client.iter_download(message, request_size=4096, limit=1):
-                return bytes(chunk[:64])
-            return b""
+            # Stream up to 1 MB — used for magic bytes (first 64 B) AND for
+            # YARA partial scan on files too large to fully download.
+            chunks: list[bytes] = []
+            total = 0
+            async for chunk in client.iter_download(message, request_size=65536):
+                chunks.append(bytes(chunk))
+                total += len(chunks[-1])
+                if total >= 1024 * 1024:
+                    break
+            return b"".join(chunks)[:1024 * 1024]
 
         verdict = await scanner.scan_file(
             filename, mime, size, _loader, SCAN_CFG, head_loader=_head_loader
@@ -224,6 +229,35 @@ async def _handle(client: TelegramClient, event) -> None:
             except Exception:  # noqa: BLE001
                 pass
             return
+
+    # ---- Photo scan: check magic bytes of received photos ----
+    # Telegram compresses photos server-side, but we still verify they are
+    # genuine images and run YARA on the first bytes for steganographic payloads.
+    if not blocked and message.photo is not None:
+        _PHOTO_MAGIC = (b"\xff\xd8\xff", b"\x89PNG", b"GIF8", b"RIFF", b"WEBP")
+        try:
+            head_bytes = b""
+            async for _ch in client.iter_download(message, request_size=65536):
+                head_bytes = bytes(_ch)[:1024 * 1024]
+                break
+            if head_bytes:
+                import archives as _arch
+                label = _arch.executable_label(head_bytes[:64])
+                if label:
+                    reason = f"Photo ជា executable លាក់ — {label}"
+                    blocked = True
+                    safe_name = "(photo)"
+                    what = "photo"
+                if not blocked:
+                    import yara_scan as _ys
+                    yb, yr = _ys.check(head_bytes)
+                    if yb:
+                        reason = f"Photo: {yr}"
+                        blocked = True
+                        safe_name = "(photo)"
+                        what = "photo"
+        except Exception:  # noqa: BLE001
+            pass
 
     # ---- Links: also scan message text / caption (even when a file is present,
     #      so a phishing link in a file's caption is still caught) ----

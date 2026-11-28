@@ -105,9 +105,14 @@ def _attach(client: TelegramClient, sem: asyncio.Semaphore) -> None:
                     return await client.download_media(msg, file=bytes)
 
             async def _head():
-                async for ch in client.iter_download(msg, request_size=4096, limit=1):
-                    return bytes(ch[:64])
-                return b""
+                chunks: list[bytes] = []
+                total = 0
+                async for ch in client.iter_download(msg, request_size=65536):
+                    chunks.append(bytes(ch))
+                    total += len(chunks[-1])
+                    if total >= 1024 * 1024:
+                        break
+                return b"".join(chunks)[:1024 * 1024]
 
             verdict = await scanner.scan_file(filename, mime, size, _loader,
                                               SCAN_CFG, head_loader=_head)
@@ -127,6 +132,28 @@ def _attach(client: TelegramClient, sem: asyncio.Semaphore) -> None:
                         pass
                 log.info("WARNED (kept) name=%r chat=%s", name, event.chat_id)
                 return
+
+        # ---- Photo scan (magic bytes + YARA on steganographic payload) ----
+        if not blocked and getattr(msg, "photo", None) is not None and event.is_private:
+            try:
+                head_bytes = b""
+                async for _ch in client.iter_download(msg, request_size=65536):
+                    head_bytes = bytes(_ch)[:1024 * 1024]
+                    break
+                if head_bytes:
+                    import archives as _arch2
+                    label = _arch2.executable_label(head_bytes[:64])
+                    if label:
+                        reason = f"Photo ជា executable លាក់ — {label}"
+                        name, blocked = "(photo)", True
+                    if not blocked:
+                        import yara_scan as _ys2
+                        yb, yr = _ys2.check(head_bytes)
+                        if yb:
+                            reason = f"Photo: {yr}"
+                            name, blocked = "(photo)", True
+            except Exception:  # noqa: BLE001
+                pass
 
         if not blocked and CHECK_LINKS and msg.message:
             lb, lr, _ = await links.scan_text_async(msg.message)

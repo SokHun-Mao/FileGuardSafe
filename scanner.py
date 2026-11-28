@@ -197,6 +197,13 @@ async def scan_file(
         if d_block:
             return Verdict(True, d_reason, layer="document")
 
+    # ---- Layer 2.6: Script entropy (obfuscated JS/VBS/PS1 dropper) ----
+    if data is not None and not skip_name_rules:
+        import entropy_scan
+        ent_block, ent_reason = entropy_scan.check(filename, data)
+        if ent_block:
+            return Verdict(True, ent_reason, layer="entropy")
+
     # ---- Layer 2.7: PE deep analysis (packed exe, dangerous imports) ----
     if want_pe and data is not None:
         import pe_scan
@@ -217,6 +224,17 @@ async def scan_file(
         yara_block, yara_reason = yara_scan.check(data)
         if yara_block:
             return Verdict(True, yara_reason, layer="yara")
+    elif not want_yara and head_loader is not None and not skip_name_rules:
+        # File too large for full download — stream first 1 MB and run YARA on it.
+        try:
+            large_head = await head_loader()
+            if large_head and len(large_head) > 64:
+                import yara_scan
+                yara_block, yara_reason = yara_scan.check(large_head)
+                if yara_block:
+                    return Verdict(True, yara_reason + " (partial scan)", layer="yara")
+        except Exception as _e:  # noqa: BLE001
+            log.debug("large-file YARA head scan failed: %s", _e)
 
     # ---- Layer 3: Hash lookup + VirusTotal content scan ----
     # Order: SHA-256 cache → MalwareBazaar (free/unlimited) → VirusTotal (quota).
