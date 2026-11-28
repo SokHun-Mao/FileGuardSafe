@@ -1,0 +1,19 @@
+# Render blueprint for the License Server (deploy separately from the guard).
+# In Render: New -> Blueprint -> pick this repo, set Root Directory = license_server
+services:
+  - type: web
+    name: fileguard-license
+    runtime: python
+    plan: free
+    region: singapore
+    rootDir: license_server
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn server:app
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: ADMIN_TOKEN
+        sync: false          # set a long secret in the dashboard
+      - key: PRIVATE_KEY_PEM
+        sync: false          # paste the contents of license_private_key.pem
