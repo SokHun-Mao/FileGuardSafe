@@ -32,6 +32,11 @@ SUSPICIOUS_TLDS = {
     "racing", "review", "date", "faith", "science", "party", "gdn", "rest",
 }
 
+# Real TLDs that are also common file extensions. A bare "name.zip" in chat is
+# almost always a filename, so we don't treat it as a link unless it has a
+# scheme (http://...). Explicit URLs ending in these are still assessed.
+FILELIKE_TLDS = {"zip", "mov"}
+
 # URL shorteners: not malicious by themselves, but hide the real target.
 SHORTENERS = {
     "bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly",
@@ -140,9 +145,15 @@ def scan_text(text: str | None) -> tuple[bool, str, list[str]]:
     urls = [m.group(1) for m in URL_RE.finditer(text)]
 
     # Bare domains with a suspicious TLD, if no explicit URL already covers them.
+    # Skip ".zip"/".mov": although they are real TLDs, a bare token like
+    # "setup.zip" or "clip.mov" is almost always a FILENAME in chat, not a link.
+    # A genuine link to one still needs a scheme (http://evil.zip) and is caught
+    # by URL_RE above.
+    joined = " ".join(urls)
     for m in BARE_DOMAIN_RE.finditer(text):
         dom = m.group(1)
-        if dom not in " ".join(urls) and _tld_of(dom.lower()) in SUSPICIOUS_TLDS:
+        tld = _tld_of(dom.lower())
+        if dom not in joined and tld in SUSPICIOUS_TLDS and tld not in FILELIKE_TLDS:
             urls.append(dom)
 
     if not urls:

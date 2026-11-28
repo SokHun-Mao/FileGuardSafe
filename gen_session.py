@@ -40,15 +40,18 @@ async def main() -> None:
         await client.start(phone=PHONE or None)
         me = await client.get_me()
         string = client.session.save()
-        with open("session_string.txt", "w", encoding="utf-8") as f:
+        out_path = os.path.abspath("session_string.txt")
+        with open(out_path, "w", encoding="utf-8") as f:
             f.write(string)
-        print("\n" + "=" * 60)
+        print("\n" + "=" * 70)
         print(f"Logged in as: {me.first_name} (id={me.id})")
-        print("=" * 60)
-        print("\n[OK] A NEW dedicated SESSION_STRING was saved to:")
-        print("     session_string.txt")
-        print("\nUse it ONLY on Render (Environment -> SESSION_STRING).")
-        print("Do NOT run userbot.py locally with it at the same time.\n")
+        print("=" * 70)
+        print(f"\n[OK] Saved to file: {out_path}\n")
+        print("Your SESSION_STRING (copy the whole line below):\n")
+        print(string)
+        print("\n" + "=" * 70)
+        print("Paste it into Render -> Environment -> SESSION_STRING")
+        print("Use it ONLY on Render. Do NOT run userbot.py locally with it.\n")
 
 
 if __name__ == "__main__":

@@ -33,6 +33,10 @@ LINK_CASES = [
     ("http://user:pass@evil.com/", True),              # embedded creds
     ("free bonus at http://claim-reward.tk", True),    # bad TLD + bait
     ("no links here at all", False),
+    ("here is setup.zip for you", False),              # filename, not a link
+    ("check clip.mov please", False),                  # filename, not a link
+    ("free_login_account.zip download", False),        # bare .zip filename stays safe
+    ("http://evil.zip/login verify account", True),    # explicit http .zip link = bad
 ]
 
 

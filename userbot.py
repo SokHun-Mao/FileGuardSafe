@@ -182,7 +182,12 @@ async def _handle(client: TelegramClient, event) -> None:
 
     blocked = False
 
-    if message.file:
+    # Any arbitrary/dangerous file on Telegram (.exe .apk .zip ...) arrives as a
+    # DOCUMENT. We scan documents and skip only stickers (Telegram-validated,
+    # cannot carry an executable) and photos (not documents at all). We do NOT
+    # skip video/audio-attributed documents, because those attributes are set by
+    # the sender's client and could be faked to disguise a real executable.
+    if message.document is not None and not message.sticker:
         # ---- File: run the full multi-layer scanner ----
         # Zero Trust: identity is ignored; every file is scanned the same way.
         filename = _filename_from_message(message)

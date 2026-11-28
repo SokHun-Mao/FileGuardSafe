@@ -70,7 +70,10 @@ async def scan_bytes(
             return VTResult(False, note=f"request error: {e}")
 
         if r.status_code == 200:
-            return _parse_report(r.json(), digest)
+            try:
+                return _parse_report(r.json(), digest)
+            except ValueError:  # non-JSON body
+                return VTResult(False, note="invalid JSON from VirusTotal")
 
         if r.status_code == 404:
             if not upload_unknown:
@@ -131,5 +134,5 @@ async def _upload_and_wait(client, data, headers, digest) -> VTResult:
                     permalink=f"https://www.virustotal.com/gui/file/{digest}",
                 )
         return VTResult(False, note="analysis timed out")
-    except (httpx.HTTPError, KeyError, TypeError) as e:
+    except (httpx.HTTPError, KeyError, TypeError, ValueError) as e:
         return VTResult(False, note=f"upload error: {e}")
