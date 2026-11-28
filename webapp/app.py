@@ -29,7 +29,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from telethon import TelegramClient
-from telethon.errors import SessionPasswordNeededError
+from telethon.errors import (
+    SessionPasswordNeededError,
+    PasswordHashInvalidError,
+    PhoneCodeInvalidError,
+    PhoneCodeExpiredError,
+    PhoneNumberInvalidError,
+    FloodWaitError,
+)
 from telethon.sessions import StringSession
 
 from . import storage
@@ -136,6 +143,13 @@ async def send_code(req: CodeReq):
     await client.connect()
     try:
         sent = await client.send_code_request(req.phone)
+    except PhoneNumberInvalidError:
+        await client.disconnect()
+        raise HTTPException(400, "លេខទូរស័ព្ទមិនត្រឹមត្រូវ — ពិនិត្យ +855 និងលេខ")
+    except FloodWaitError as e:
+        await client.disconnect()
+        mins = max(1, int(getattr(e, "seconds", 60)) // 60)
+        raise HTTPException(429, f"ព្យាយាមច្រើនដង — សូមរង់ចាំ ~{mins} នាទី")
     except Exception as e:  # noqa: BLE001
         await client.disconnect()
         raise HTTPException(400, f"send_code failed: {e}")
@@ -172,6 +186,23 @@ async def sign_in(req: SignInReq):
                     return {"ok": False, "need_password": True}
                 await client.sign_in(password=req.password)
         session = client.session.save()
+    except PasswordHashInvalidError:
+        # Wrong 2FA password — keep the pending login alive so they can retry.
+        p["awaiting_password"] = True
+        p["ts"] = time.time()
+        raise HTTPException(400, "2FA password ខុស — សូមព្យាយាមម្ដងទៀត")
+    except PhoneCodeInvalidError:
+        raise HTTPException(400, "Code ខុស — ពិនិត្យលេខ 5 ខ្ទង់ពី Telegram")
+    except PhoneCodeExpiredError:
+        # Code is dead; drop the pending login so they request a fresh one.
+        _pending.pop(uid, None)
+        try:
+            await client.disconnect()
+        except Exception:  # noqa: BLE001
+            pass
+        raise HTTPException(400, "Code ផុតកំណត់ — សូមចុច ← ត្រឡប់ រួចផ្ញើ code ថ្មី")
+    except HTTPException:
+        raise
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, f"sign_in failed: {e}")
 
