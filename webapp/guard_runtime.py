@@ -66,7 +66,7 @@ def api_hash_for(api_id: int | None) -> str:
 
 CHECK_LINKS = os.getenv("CHECK_LINKS", "true").strip().lower() in {"1", "true", "yes"}
 MAX_TENANTS = int(os.getenv("MAX_TENANTS", "25"))
-TENANT_DL_CONCURRENCY = int(os.getenv("TENANT_DL_CONCURRENCY", "2"))
+TENANT_DL_CONCURRENCY = int(os.getenv("TENANT_DL_CONCURRENCY", "1"))
 SCAN_CFG = scanner.ScanConfig.from_env()
 
 OWNER_ID = int(os.getenv("OWNER_ID", "0") or "0")
@@ -102,22 +102,10 @@ async def _notify_owner(uid: int, name: str, reason: str, layer: str) -> None:
 
 
 def _attach(client: TelegramClient, sem: asyncio.Semaphore, uid: int) -> None:
-    # Serialize all scan work for this tenant so two files arriving at the
-    # same moment are processed one-by-one, not concurrently. This prevents
-    # Telethon iter_download conflicts and guarantees both files are scanned.
-    _scan_queue: asyncio.Queue = asyncio.Queue()
-
-    async def _scan_worker():
-        while True:
-            coro = await _scan_queue.get()
-            try:
-                await coro
-            except Exception as e:  # noqa: BLE001
-                log.warning("scan worker error: %s", e)
-            finally:
-                _scan_queue.task_done()
-
-    asyncio.ensure_future(_scan_worker())
+    # Downloads are serialized via `sem` (TENANT_DL_CONCURRENCY).
+    # scan tasks run concurrently — only the actual iter_download/download_media
+    # calls are mutually exclusive via the semaphore, which is enough to prevent
+    # Telethon concurrent-download conflicts without serializing everything.
 
     async def _scan_doc(msg):
         """Scan a document message. Returns (verdict, name). verdict is None if not a doc."""
@@ -153,7 +141,7 @@ def _attach(client: TelegramClient, sem: asyncio.Semaphore, uid: int) -> None:
 
     @client.on(events.NewMessage(incoming=True))
     async def _on(event):
-        _scan_queue.put_nowait(_handle_incoming(event))
+        asyncio.create_task(_handle_incoming(event))
 
     async def _handle_incoming(event):
         msg = event.message
@@ -249,7 +237,7 @@ def _attach(client: TelegramClient, sem: asyncio.Semaphore, uid: int) -> None:
 
     @client.on(events.NewMessage(outgoing=True))
     async def _on_out(event):
-        _scan_queue.put_nowait(_handle_outgoing(event))
+        asyncio.create_task(_handle_outgoing(event))
 
     async def _handle_outgoing(event):
         """Scan files sent FROM the protected account (hacked-account scenario)."""
