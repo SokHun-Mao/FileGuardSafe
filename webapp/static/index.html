@@ -84,6 +84,9 @@
   @keyframes rot{to{transform:rotate(360deg)}}
   .badge{display:inline-flex;gap:5px;align-items:center;font-size:11px;color:var(--accent2);
     background:rgba(34,211,238,.1);border:1px solid rgba(34,211,238,.25);padding:4px 10px;border-radius:20px;margin-top:10px}
+  .consent{display:flex;gap:9px;align-items:flex-start;margin-top:15px;font-size:12.5px;color:var(--muted)}
+  .consent input{width:19px;height:19px;flex:0 0 auto;margin:1px 0 0;accent-color:var(--accent)}
+  .consent a{color:var(--accent);text-decoration:underline}
 </style>
 </head>
 <body>
@@ -109,7 +112,11 @@
     <div id="step1" class="fade">
       <label>លេខទូរស័ព្ទ Telegram</label>
       <input id="phone" type="tel" inputmode="tel" placeholder="+855 12 345 678">
-      <button id="sendBtn">ផ្ញើ code →</button>
+      <div class="consent">
+        <input type="checkbox" id="agree">
+        <span>ខ្ញុំយល់ព្រមនឹង <a id="termsLink">លក្ខខណ្ឌ &amp; ភាពឯកជន</a> — ឱ្យ FileGuard ការពារ account នេះ។</span>
+      </div>
+      <button id="sendBtn" disabled>ផ្ញើ code →</button>
     </div>
     <div id="step2" class="hidden fade">
       <label>Code ពី Telegram (5 ខ្ទង់)</label>
@@ -171,7 +178,12 @@ async function refresh(){
 function busy(btn,on,txt){ btn.disabled=on; btn.dataset.t=btn.dataset.t||btn.textContent;
   btn.innerHTML = on ? '<span class="spin"></span>'+(txt||"កំពុងដំណើរការ…") : btn.dataset.t; }
 
+$("#agree").onchange = e => { $("#sendBtn").disabled = !e.target.checked; };
+$("#termsLink").onclick = e => { e.preventDefault();
+  try{ tg.openLink(location.origin + "/terms"); }catch(_){ window.open("/terms","_blank"); } };
+
 $("#sendBtn").onclick = async ()=>{
+  if(!$("#agree").checked){ $("#err").textContent="សូមធីក យល់ព្រម លក្ខខណ្ឌមុន"; return; }
   $("#err").textContent="";
   const phone=$("#phone").value.trim().replace(/\s+/g,"");
   if(!phone.startsWith("+")){ $("#err").textContent="ដាក់ +855 ពីមុខលេខ"; return; }

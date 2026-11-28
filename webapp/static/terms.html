@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="km">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FileGuard — លក្ខខណ្ឌ & ភាពឯកជន</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root{--bg:#0b0f17;--fg:#eef3fa;--muted:#8b9bb4;--accent:#3b9dff;--card:rgba(255,255,255,.04);--brd:rgba(255,255,255,.08);--ok:#2ee6a6;--bad:#ff5a6a}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Segoe UI",system-ui,"Noto Sans Khmer",sans-serif;
+    background:var(--bg);color:var(--fg);padding:20px 16px 60px;line-height:1.75;font-size:14.5px}
+  .wrap{max-width:560px;margin:0 auto}
+  h1{font-size:22px;margin:4px 0 2px}
+  .sub{color:var(--muted);font-size:12.5px;margin-bottom:18px}
+  h2{font-size:16px;margin:22px 0 6px;color:#cfe2ff}
+  p,li{color:#d7e0ee}
+  .muted{color:var(--muted);font-size:12.5px}
+  ul{padding-left:20px;margin:6px 0}
+  li{margin:4px 0}
+  .card{background:var(--card);border:1px solid var(--brd);border-radius:14px;padding:14px 16px;margin:10px 0}
+  .ok{color:var(--ok)} .bad{color:var(--bad)}
+  .pill{display:inline-block;background:rgba(59,157,255,.12);border:1px solid rgba(59,157,255,.3);
+    color:#bcd9ff;border-radius:20px;padding:3px 10px;font-size:11px;margin-bottom:10px}
+  a{color:var(--accent)}
+  .foot{margin-top:26px;color:var(--muted);font-size:12px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="pill">🛡️ FileGuard</div>
+  <h1>លក្ខខណ្ឌប្រើប្រាស់ & គោលការណ៍ភាពឯកជន</h1>
+  <div class="sub">Terms of Service & Privacy Policy · ធ្វើបច្ចុប្បន្នភាព៖ 2026</div>
+
+  <div class="card">
+    <b>សេចក្ដីសង្ខេប (Summary)</b>
+    <ul>
+      <li class="ok">✓ យើង scan តែ <b>file & link ដែលចូលមក</b> — ដើម្បីលុបមេរោគ</li>
+      <li class="ok">✓ Session អ្នកត្រូវ <b>encrypt (AES)</b> ទុកសុវត្ថិភាព</li>
+      <li class="bad">✗ យើង <b>មិនអាន</b> message, មិនផ្ញើ message ជំនួសអ្នក</li>
+      <li class="bad">✗ យើង <b>មិនលក់/មិនចែក</b> ទិន្នន័យអ្នកទៅអ្នកណាទេ</li>
+    </ul>
+  </div>
+
+  <h2>1. សេវាកម្មនេះធ្វើអ្វី</h2>
+  <p>FileGuard ត្រួតពិនិត្យ <b>file និង link ដែលផ្ញើចូលមក</b> account Telegram របស់អ្នក ហើយលុបចោលដោយស្វ័យប្រវត្តិនូវ file ដែលគ្រោះថ្នាក់ (មេរោគ, malware, phishing)។ គោលបំណង គឺការពារ account អ្នកពីការ hack តាម file។</p>
+
+  <h2>2. ការចូលប្រើ Account (Session)</h2>
+  <p>ដើម្បីការពារបាន យើងត្រូវ run program លើ account អ្នក (តាម Telegram session)។ ពេលអ្នក login, យើងបង្កើត session ហើយ <b>encrypt វាទុក</b> លើ server។ Session នេះអនុញ្ញាតឱ្យ program ឃើញ file ដែលចូលមក ដើម្បី scan។</p>
+  <ul>
+    <li>យើងប្រើ session <b>តែសម្រាប់ scan file/link</b> ដែលចូលមក</li>
+    <li>យើង <b>មិនអាន</b> ឬ រក្សាទុកខ្លឹមសារ message របស់អ្នកទេ</li>
+    <li>យើង <b>មិនផ្ញើ</b> message ឬធ្វើសកម្មភាពផ្សេងក្នុងនាមអ្នកទេ</li>
+  </ul>
+
+  <h2>3. ទិន្នន័យដែលយើងរក្សាទុក</h2>
+  <ul>
+    <li>Telegram user ID, username, លេខទូរស័ព្ទ (សម្រាប់កំណត់អត្តសញ្ញាណ)</li>
+    <li>Session (encrypted) — សម្រាប់ run ការពារ</li>
+    <li>កំណត់ត្រា file ដែលត្រូវលុប (ឈ្មោះ + មូលហេតុ) សម្រាប់ log</li>
+  </ul>
+  <p class="muted">យើងមិនរក្សាទុក message, រូបភាព, ឬ file ល្អរបស់អ្នកទេ។</p>
+
+  <h2>4. ហានិភ័យដែលត្រូវដឹង</h2>
+  <ul>
+    <li>⚠️ Telegram អាចដាក់កំហិត (limit) ឬ logout account ដែលប្រើ automation។ អ្នកប្រើដោយទទួលស្គាល់ហានិភ័យនេះ។</li>
+    <li>⚠️ គ្មានឧបករណ៍ណាការពារបាន <b>100%</b> ទេ។ FileGuard ជាស្រទាប់ជំនួយ — សូមកុំចុច/download file មិនរំពឹងទុក ទោះ tool ដំណើរការ។</li>
+  </ul>
+
+  <h2>5. ការបញ្ឈប់ & លុបទិន្នន័យ</h2>
+  <p>អ្នកអាច <b>បិទការពារ</b> គ្រប់ពេលក្នុង app (ប៊ូតុង ⏹ ផ្អាកការពារ)។ ដើម្បីលុប session និងទិន្នន័យទាំងស្រុង សូមទាក់ទងអ្នកគ្រប់គ្រង។ ពេល logout session ពី Telegram (Settings → Devices), ការការពារក៏ឈប់ដែរ។</p>
+
+  <h2>6. ការទទួលខុសត្រូវ</h2>
+  <p>សេវាកម្មនេះផ្ដល់ជូន "ដូចដែលមាន" (as-is)។ យើងព្យាយាមការពារឱ្យល្អបំផុត ប៉ុន្តែមិនធានា 100% ទេ ហើយមិនទទួលខុសត្រូវចំពោះការខូចខាតដែលកើតពីមេរោគដែលឆ្លងកាត់ ឬពីការកំហិត account ដោយ Telegram។</p>
+
+  <h2>7. ការយល់ព្រម</h2>
+  <p>ដោយ login និងប្រើ FileGuard, អ្នក <b>យល់ព្រម</b> ឱ្យយើង run ការពារលើ account អ្នក និងរក្សាទុក session (encrypted) តាមលក្ខខណ្ឌខាងលើ។</p>
+
+  <div class="foot">សំណួរ? ទាក់ទងអ្នកគ្រប់គ្រង FileGuard។<br>© 2026 FileGuard</div>
+</div>
+<script>try{window.Telegram.WebApp.ready();window.Telegram.WebApp.expand();}catch(e){}</script>
+</body>
+</html>

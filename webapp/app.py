@@ -201,6 +201,11 @@ async def index():
     return FileResponse(os.path.join(HERE, "static", "index.html"))
 
 
+@app.get("/terms")
+async def terms():
+    return FileResponse(os.path.join(HERE, "static", "terms.html"))
+
+
 @app.get("/healthz")
 async def healthz():
     return {"ok": True, "tenants_running": manager.count()}
