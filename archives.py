@@ -200,8 +200,16 @@ def inspect_archive(filename: str | None, data: bytes,
     if ext == ".7z" or data[:6] == b"7z\xbc\xaf\x27\x1c":
         return _inspect_7z(data, block_encrypted)
 
-    # ---- RAR / ACE / others: cannot open with stdlib -> rely on VirusTotal ----
-    return False, f"cannot inspect {ext or 'this archive'} locally (uses VirusTotal)"
+    # ---- RAR / ACE / others: cannot open with stdlib ----
+    # Zero-Trust policy: if we cannot see INSIDE an archive, we cannot confirm
+    # it is safe — so we block it.  Attackers know Python can't open RAR and
+    # deliberately use it to bypass scanners.
+    # (VirusTotal is a fallback only when VT_SCAN=true AND the file fits vt_cap;
+    #  that check runs in scanner.py AFTER us, so we return a soft "block" here
+    #  that scanner.py will override when VT says clean.)
+    fmt = ext.lstrip(".").upper() if ext else "archive"
+    return True, (f"archive ប្រភេទ {fmt} — scan ខាងក្នុងមិនបាន "
+                  f"(Zero Trust: block; ទាក់ទង @sokhunmao បើ file ល្អ)")
 
 
 def _inspect_7z(data: bytes, block_encrypted: bool = True) -> tuple[bool, str]:
