@@ -18,6 +18,8 @@ import sys
 # Make the core modules (in the repo root) importable when run from root.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import asyncio
+
 from telethon import TelegramClient, events
 from telethon.sessions import StringSession
 
@@ -64,6 +66,9 @@ CHECK_LINKS = os.getenv("CHECK_LINKS", "true").strip().lower() in {"1", "true", 
 # Cap concurrent tenants so a small host (e.g. Render free 512MB) can't be
 # OOM-crashed. Raise it on a bigger server / VPS.
 MAX_TENANTS = int(os.getenv("MAX_TENANTS", "25"))
+# Max concurrent file downloads per tenant (prevents RAM spike when many files
+# arrive at once — each download holds the full file in memory).
+TENANT_DL_CONCURRENCY = int(os.getenv("TENANT_DL_CONCURRENCY", "2"))
 SCAN_CFG = scanner.ScanConfig.from_env()
 
 
@@ -75,7 +80,7 @@ WARN = ("🛡️ ខ្លឹមសារគ្រោះថ្នាក់ត្
         "⚠️ កុំ download ឬចុចវា — account អ្នកផ្ញើប្រហែលត្រូវបានគេ hack។")
 
 
-def _attach(client: TelegramClient) -> None:
+def _attach(client: TelegramClient, sem: asyncio.Semaphore) -> None:
     @client.on(events.NewMessage(incoming=True))
     async def _on(event):
         msg = event.message
@@ -96,7 +101,8 @@ def _attach(client: TelegramClient) -> None:
             size = getattr(msg.file, "size", 0) or 0
 
             async def _loader():
-                return await client.download_media(msg, file=bytes)
+                async with sem:
+                    return await client.download_media(msg, file=bytes)
 
             async def _head():
                 async for ch in client.iter_download(msg, request_size=4096, limit=1):
@@ -155,6 +161,7 @@ class TenantManager:
     def __init__(self) -> None:
         self._clients: dict[int, TelegramClient] = {}
         self._api: dict[int, int] = {}  # user_id -> api_id in use
+        self._sems: dict[int, "asyncio.Semaphore"] = {}  # user_id -> download sem
 
     def is_running(self, user_id: int) -> bool:
         c = self._clients.get(user_id)
@@ -181,7 +188,9 @@ class TenantManager:
         aid = api_id or API_ID
         ahash = api_hash or api_hash_for(aid) or API_HASH
         client = TelegramClient(StringSession(session_string), aid, ahash)
-        _attach(client)
+        sem = asyncio.Semaphore(TENANT_DL_CONCURRENCY)
+        self._sems[user_id] = sem
+        _attach(client, sem)
         await client.connect()
         if not await client.is_user_authorized():
             await client.disconnect()
@@ -194,6 +203,7 @@ class TenantManager:
 
     async def stop(self, user_id: int) -> None:
         self._api.pop(user_id, None)
+        self._sems.pop(user_id, None)
         c = self._clients.pop(user_id, None)
         if c:
             try:

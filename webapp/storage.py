@@ -12,24 +12,43 @@ and set it as FERNET_KEY on your server.
 
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 import time
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, MultiFernet, InvalidToken
+
+log = logging.getLogger("storage")
 
 DB_PATH = os.getenv("TENANTS_DB", "tenants.db")
 
+# Warn loudly at import time so the operator notices before tenants are lost.
+if DB_PATH == "tenants.db":
+    log.warning(
+        "TENANTS_DB is not set — using 'tenants.db' in the working directory. "
+        "On Render this file is wiped on every redeploy. "
+        "Set TENANTS_DB=/data/tenants.db and mount a Persistent Disk."
+    )
 
-def _fernet() -> Fernet:
-    key = os.getenv("FERNET_KEY", "").strip()
-    if not key:
+
+def _fernet() -> MultiFernet:
+    """Return a MultiFernet that supports key rotation.
+
+    Set FERNET_KEY to one key, or FERNET_KEYS to a comma-separated list
+    (newest first).  Encrypts with the first key; can decrypt with any.
+    """
+    keys_env = os.getenv("FERNET_KEYS", "").strip()
+    single = os.getenv("FERNET_KEY", "").strip()
+    raw = keys_env or single
+    if not raw:
         raise RuntimeError(
             "FERNET_KEY not set. Generate one with:\n"
             "  python -c \"from cryptography.fernet import Fernet; "
             "print(Fernet.generate_key().decode())\""
         )
-    return Fernet(key.encode())
+    keys = [k.strip() for k in raw.split(",") if k.strip()]
+    return MultiFernet([Fernet(k.encode()) for k in keys])
 
 
 def _db() -> sqlite3.Connection:
