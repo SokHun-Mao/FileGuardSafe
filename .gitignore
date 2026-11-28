@@ -14,3 +14,5 @@ __pycache__/
 .venv/
 venv/
 session_string.txt
+license_private_key.pem
+license_owner.txt

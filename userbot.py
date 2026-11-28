@@ -32,6 +32,7 @@ from telethon.tl.types import (
     User,
 )
 
+import licensing
 import links
 import rules
 import scanner
@@ -296,11 +297,31 @@ async def _amain() -> None:
     await client.run_until_disconnected()
 
 
+def _check_license() -> None:
+    """Refuse to run without a valid license for the 'userbot' feature."""
+    key = os.getenv("LICENSE_KEY", "").strip()
+    if not key:
+        raise SystemExit(
+            "No LICENSE_KEY set. Run 'python setup_wizard.py' to activate, "
+            "or contact your seller."
+        )
+    try:
+        lic = licensing.verify(key)
+    except licensing.LicenseError as e:
+        raise SystemExit(f"License error: {e}")
+    if "userbot" not in lic.features:
+        raise SystemExit("This license does not include personal-account (userbot) protection.")
+    log.info("License OK — %s (expires %s, %d days left)",
+             lic.customer, lic.expires, lic.days_left)
+    if lic.days_left <= 7:
+        log.warning("License expires in %d days — please renew.", lic.days_left)
+
+
 def main() -> None:
+    _check_license()
     if not API_ID or not API_HASH:
         raise SystemExit(
-            "API_ID / API_HASH not set. Copy .env.userbot.example to "
-            ".env.userbot and fill them in (get them at https://my.telegram.org)."
+            "API_ID / API_HASH not set. Run 'python setup_wizard.py' to set up."
         )
     _start_health_server()
     try:
