@@ -336,11 +336,35 @@ def _resolve_tier() -> bool:
     return True
 
 
+def _log_active_layers(is_pro: bool) -> None:
+    """Print which protections are active — so the logs confirm the build."""
+    tier = "PRO" if is_pro else "FREE"
+    log.info("=== FileGuard active protections (%s) ===", tier)
+    log.info("  1. File-type / MIME / double-extension ......... ON")
+    log.info("  2. Content magic bytes (renamed executables) .. ON")
+    log.info("  3. Archive inspection (ZIP/TAR/7z, %d formats) . %s",
+             len(rules.ARCHIVE_EXTENSIONS), "ON" if SCAN_CFG.archive_scan else "OFF")
+    log.info("     - password-protected archives ............... %s",
+             "BLOCK" if SCAN_CFG.block_encrypted else "allow")
+    log.info("     - nested archives (zip-in-zip) .............. ON")
+    log.info("  4. Document heuristics (PDF/Office macros) ..... %s",
+             "ON" if SCAN_CFG.doc_scan else "OFF")
+    log.info("  5. VirusTotal content scan .................... %s",
+             "ON" if SCAN_CFG.vt_enabled else "OFF (PRO)")
+    log.info("     - sandbox unknown (upload) ................. %s",
+             "ON" if SCAN_CFG.vt_upload_unknown else "off")
+    log.info("  6. Phishing links + shortlink resolve ......... %s",
+             "ON" if CHECK_LINKS else "OFF")
+    log.info("  7. Zero Trust (sender never trusted) .......... ON")
+    log.info("==========================================")
+
+
 def main() -> None:
     is_pro = _resolve_tier()
     if not is_pro:
         # FREE tier: VirusTotal is a PRO-only feature.
         SCAN_CFG.vt_enabled = False
+    _log_active_layers(is_pro)
     if not API_ID or not API_HASH:
         raise SystemExit(
             "API_ID / API_HASH not set. Run 'python setup_wizard.py' to set up."
