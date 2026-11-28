@@ -140,17 +140,27 @@ async def scan_file(
     want_pe = (not skip_name_rules
                and 0 < size_bytes <= pe_cap
                and any((filename or "").lower().endswith(e) for e in _pe_exts))
-    need_bytes = want_archive or want_vt or want_doc or want_yara or want_pe
+    # Full download needed only for archive/doc/PE/VT — YARA uses head bytes only
+    need_full  = want_archive or want_vt or want_doc or want_pe
+    need_bytes = need_full or want_yara
 
     if is_archive and cfg.archive_scan and not skip_name_rules and not want_archive:
         log.info("archive too large / unknown size (%s bytes) — skipping deep scan", size_bytes)
 
     data: Optional[bytes] = None
-    if need_bytes:
+    if need_full:
+        # Full file download (archive inspect / doc / PE / VT)
         try:
             data = await data_loader()
         except Exception as e:  # noqa: BLE001
             log.warning("download for deep scan failed: %s", e)
+            data = None
+    elif want_yara and head_loader is not None:
+        # Head-only: 1 MB is enough for YARA + magic bytes — much faster
+        try:
+            data = await head_loader()
+        except Exception as e:  # noqa: BLE001
+            log.warning("head download failed: %s", e)
             data = None
 
     # ---- Layer 1.5: content magic bytes (catches a renamed/disguised
@@ -248,7 +258,9 @@ async def scan_file(
     # ---- Layer 3: Hash lookup + VirusTotal content scan ----
     # Order: SHA-256 cache → MalwareBazaar (free/unlimited) → VirusTotal (quota).
     # MB catches known malware for free; VT only runs for new/unknown files.
-    if (want_vt or True) and data is not None:
+    # Skip MB for head-only data (hash of 1MB != hash of full file — unreliable).
+    run_mb = data is not None and need_full
+    if run_mb:
         import scan_cache, malwarebazaar
         digest = scan_cache.sha256_of(data)
 
@@ -265,7 +277,7 @@ async def scan_file(
                 return Verdict(True, mb_reason, layer="malwarebazaar")
 
             # VirusTotal: only when enabled + quota available
-            if want_vt:
+            if want_vt and run_mb:
                 import virustotal
                 res = await virustotal.scan_bytes(
                     data, cfg.vt_api_key, upload_unknown=cfg.vt_upload_unknown
