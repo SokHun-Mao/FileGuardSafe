@@ -200,16 +200,98 @@ def inspect_archive(filename: str | None, data: bytes,
     if ext == ".7z" or data[:6] == b"7z\xbc\xaf\x27\x1c":
         return _inspect_7z(data, block_encrypted)
 
-    # ---- RAR / ACE / others: cannot open with stdlib ----
+    # ---- RAR (optional, needs rarfile + unrar binary) ----
+    # RAR 4.x magic: "Rar!\x1a\x07\x00"
+    # RAR 5.x magic: "Rar!\x1a\x07\x01\x00"
+    if ext == ".rar" or data[:7] == b"Rar!\x1a\x07\x00" or data[:8] == b"Rar!\x1a\x07\x01\x00":
+        return _inspect_rar(data, block_encrypted)
+
+    # ---- ACE / others: cannot open with any available library ----
     # Zero-Trust policy: if we cannot see INSIDE an archive, we cannot confirm
-    # it is safe — so we block it.  Attackers know Python can't open RAR and
-    # deliberately use it to bypass scanners.
-    # (VirusTotal is a fallback only when VT_SCAN=true AND the file fits vt_cap;
-    #  that check runs in scanner.py AFTER us, so we return a soft "block" here
-    #  that scanner.py will override when VT says clean.)
+    # it is safe — so we block it.  Attackers deliberately use obscure formats
+    # to bypass scanners.
     fmt = ext.lstrip(".").upper() if ext else "archive"
     return True, (f"archive ប្រភេទ {fmt} — scan ខាងក្នុងមិនបាន "
                   f"(Zero Trust: block; ទាក់ទង @sokhunmao បើ file ល្អ)")
+
+
+def _inspect_rar(data: bytes, block_encrypted: bool = True) -> tuple[bool, str]:
+    """Inspect a RAR archive using the rarfile library + unrar/bsdtar binary.
+
+    Requires:
+      pip install rarfile
+      apt install unrar   (Linux VPS)   OR   brew install rar   (macOS)
+
+    If the binary is missing, falls back to Zero-Trust block so Render (no
+    unrar) stays safe while the VPS (has unrar) gets full inspection.
+    """
+    try:
+        import rarfile  # optional; installed via requirements.txt
+    except ImportError:
+        return True, ("archive RAR — rarfile library មិនបាន install "
+                      "(Zero Trust: block)")
+
+    # Point rarfile at the unrar binary; try common install paths.
+    import shutil
+    for candidate in ("unrar", "unrar-nonfree", "bsdtar"):
+        path = shutil.which(candidate)
+        if path:
+            rarfile.UNRAR_TOOL = path
+            break
+    else:
+        # No unrar binary found — still block (Zero Trust).
+        return True, ("archive RAR — unrar binary មិន install លើ server "
+                      "(Zero Trust: block; ទាក់ទង @sokhunmao បើ file ល្អ)")
+
+    try:
+        with rarfile.RarFile(io.BytesIO(data)) as rf:
+            # Password-protected → cannot inspect content.
+            if block_encrypted and rf.needs_password():
+                return True, "archive RAR ដាក់ password — scan ខាងក្នុងមិនបាន (គ្រោះថ្នាក់)"
+
+            infos = rf.infolist()
+            if len(infos) > MAX_ENTRIES:
+                return True, f"archive RAR has too many entries ({len(infos)})"
+            if sum(getattr(i, "file_size", 0) for i in infos) > MAX_TOTAL_UNCOMPRESSED:
+                return True, "archive RAR too large when unpacked (possible bomb)"
+
+            for info in infos:
+                name = info.filename
+                # Skip directories.
+                if name.endswith("/") or name.endswith("\\"):
+                    continue
+                head = b""
+                try:
+                    with rf.open(info) as f:
+                        head = f.read(HEAD_BYTES)
+                except Exception:  # noqa: BLE001
+                    pass
+                block, reason = _check_entry(name, head)
+                if block:
+                    return True, reason
+                # Nested archive inside RAR — recurse.
+                if (depth_ok := True) and depth_ok and _looks_nested_archive(name, head):
+                    try:
+                        with rf.open(info) as f:
+                            inner = f.read(NESTED_MAX + 1)
+                        if inner and len(inner) <= NESTED_MAX:
+                            nb, nr = inspect_archive(name, inner, block_encrypted, 1)
+                            if nb:
+                                return True, f"nested → {nr}"
+                    except Exception:  # noqa: BLE001
+                        pass
+
+            return False, "archive RAR contents look clean"
+
+    except rarfile.BadRarFile:
+        return False, "not a valid RAR / cannot inspect"
+    except rarfile.NeedFirstVolume:
+        # Multi-part RAR — we only have one part; block to be safe.
+        return True, ("archive RAR multi-part — scan ខាងក្នុងមិនបាន "
+                      "(Zero Trust: block; ទាក់ទង @sokhunmao បើ file ល្អ)")
+    except Exception as e:  # noqa: BLE001
+        log.warning("rar inspect error: %s", e)
+        return True, f"archive RAR inspect error — block (Zero Trust): {e}"
 
 
 def _inspect_7z(data: bytes, block_encrypted: bool = True) -> tuple[bool, str]:
