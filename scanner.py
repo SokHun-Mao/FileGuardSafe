@@ -121,8 +121,10 @@ async def scan_file(
     # pulling a huge file into memory (would OOM-crash the process, e.g. on a
     # 512MB host). A size of 0 means "unknown" — treat as too big to be safe.
     archive_cap = cfg.archive_max_mb * 1024 * 1024
-    vt_cap = cfg.vt_max_mb * 1024 * 1024
-    doc_cap = cfg.doc_max_mb * 1024 * 1024
+    vt_cap      = cfg.vt_max_mb * 1024 * 1024
+    doc_cap     = cfg.doc_max_mb * 1024 * 1024
+    yara_cap    = int(os.getenv("YARA_MAX_MB", "20")) * 1024 * 1024
+    pe_cap      = 20 * 1024 * 1024  # 20 MB
     want_archive = (
         is_archive and cfg.archive_scan and not skip_name_rules
         and 0 < size_bytes <= archive_cap
@@ -132,8 +134,14 @@ async def scan_file(
         cfg.doc_scan and is_doc and not skip_name_rules
         and 0 < size_bytes <= doc_cap
     )
-    want_vt = cfg.vt_enabled and 0 < size_bytes <= vt_cap
-    need_bytes = want_archive or want_vt or want_doc
+    want_vt   = cfg.vt_enabled and 0 < size_bytes <= vt_cap
+    want_yara = not skip_name_rules and 0 < size_bytes <= yara_cap
+    # PE analysis only on files that look like Windows executables
+    _pe_exts = {".exe", ".dll", ".sys", ".scr", ".drv", ".cpl", ".ocx", ".com"}
+    want_pe = (not skip_name_rules
+               and 0 < size_bytes <= pe_cap
+               and any((filename or "").lower().endswith(e) for e in _pe_exts))
+    need_bytes = want_archive or want_vt or want_doc or want_yara or want_pe
 
     if is_archive and cfg.archive_scan and not skip_name_rules and not want_archive:
         log.info("archive too large / unknown size (%s bytes) — skipping deep scan", size_bytes)
@@ -188,6 +196,20 @@ async def scan_file(
         d_block, d_reason = docscan.scan_document(filename, data)
         if d_block:
             return Verdict(True, d_reason, layer="document")
+
+    # ---- Layer 2.7: PE deep analysis (packed exe, dangerous imports) ----
+    if want_pe and data is not None:
+        import pe_scan
+        pe_block, pe_reason = pe_scan.check(filename, data)
+        if pe_block:
+            return Verdict(True, pe_reason, layer="pe-analysis")
+
+    # ---- Layer 2.8: YARA rules (offline, no API, no limit) ----
+    if want_yara and data is not None:
+        import yara_scan
+        yara_block, yara_reason = yara_scan.check(data)
+        if yara_block:
+            return Verdict(True, yara_reason, layer="yara")
 
     # ---- Layer 3: Hash lookup + VirusTotal content scan ----
     # Order: SHA-256 cache → MalwareBazaar (free/unlimited) → VirusTotal (quota).

@@ -72,7 +72,35 @@ def _scan_office_zip(data: bytes) -> tuple[bool, str]:
 
 
 def _scan_ole(data: bytes) -> tuple[bool, str]:
-    # Old binary Office (.doc/.xls/.ppt). Detect a VBA macro project stream.
+    """Old binary Office (.doc/.xls/.ppt) — use oletools when available."""
+    # Try oletools first (deep VBA analysis: auto-exec, shell, network calls).
+    try:
+        from oletools.olevba import VBA_Parser, TYPE_OLE  # type: ignore
+        import io as _io
+        vba = VBA_Parser("file.bin", data=data)
+        if vba.detect_vba_macros():
+            # Collect IOCs from all macro code
+            iocs: list[str] = []
+            for _, _, _, code in vba.extract_macros():
+                code_low = (code or "").lower()
+                for kw in ("shell", "createobject", "wscript", "powershell",
+                           "cmd.exe", "auto_open", "autoopen", "document_open",
+                           "workbook_open", "urldownloadtofile", "winhttp",
+                           "xmlhttp", "environ", "strreverse"):
+                    if kw in code_low:
+                        iocs.append(kw)
+            if iocs:
+                return True, (f"ឯកសារ Office មាន macro គ្រោះថ្នាក់"
+                              f" ({', '.join(sorted(set(iocs[:5])))})")
+            # Macro exists but no dangerous keyword — still warn
+            return True, "ឯកសារ Office មាន VBA macro — គ្រោះថ្នាក់"
+        return False, "ole looks clean"
+    except ImportError:
+        pass
+    except Exception as e:  # noqa: BLE001
+        log.debug("oletools error: %s", e)
+
+    # Fallback: basic byte scan when oletools not installed.
     sample = data[:8 * 1024 * 1024]
     if (b"_VBA_PROJECT" in sample or b"VBA\x00" in sample
             or b"\x00M\x00a\x00c\x00r\x00o\x00s\x00" in sample):
