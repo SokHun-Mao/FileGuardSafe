@@ -27,7 +27,7 @@ class ScanConfig:
     archive_scan: bool = True
     archive_max_mb: float = 50.0   # never pull a bigger archive into memory
     block_encrypted: bool = True   # block password-protected archives
-    block_uninspectable: bool = False  # warn-only for RAR/ACE we can't open
+    block_uninspectable: bool = True   # block (delete) archives we can't inspect
     doc_scan: bool = True          # PDF/Office structural heuristics
     doc_max_mb: float = 20.0
     vt_enabled: bool = False
@@ -46,7 +46,7 @@ class ScanConfig:
             archive_scan=flag("ARCHIVE_SCAN", "true"),
             archive_max_mb=float(os.getenv("ARCHIVE_MAX_MB", "50") or "50"),
             block_encrypted=flag("BLOCK_ENCRYPTED_ARCHIVES", "true"),
-            block_uninspectable=flag("BLOCK_UNINSPECTABLE", "false"),
+            block_uninspectable=flag("BLOCK_UNINSPECTABLE", "true"),
             doc_scan=flag("DOC_SCAN", "true"),
             doc_max_mb=float(os.getenv("DOC_MAX_MB", "20") or "20"),
             vt_enabled=flag("VT_SCAN", "false") and bool(api),
@@ -102,6 +102,20 @@ async def scan_file(
             return Verdict(True, reason, layer="rules")
 
     is_archive = rules.is_archive(filename)
+
+    # ---- Fast path: uninspectable archive → block/warn BEFORE any download ----
+    # e.g. .rar on Render (no unrar binary), .z, .ace, .arj ...
+    # Downloading 18MB only to discover we can't open it wastes seconds and RAM.
+    if is_archive and cfg.archive_scan and not skip_name_rules:
+        import archives as _arch
+        if not _arch.can_inspect(filename):
+            ext = (filename or "").rsplit(".", 1)[-1].upper() if "." in (filename or "") else "archive"
+            uninsp_msg = (f"archive ប្រភេទ {ext} — scan ខាងក្នុងមិនបាន "
+                          f"(Zero Trust: block; ទាក់ទង @sokhunmao បើ file ល្អ)")
+            if cfg.block_uninspectable:
+                return Verdict(True, uninsp_msg, layer="archive")
+            else:
+                return Verdict(False, uninsp_msg, layer="archive-warn")
 
     # Decide whether to download the content for a deep scan. Guard against
     # pulling a huge file into memory (would OOM-crash the process, e.g. on a

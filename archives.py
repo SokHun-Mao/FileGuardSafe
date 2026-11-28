@@ -80,6 +80,34 @@ def _ext(name: str) -> str:
     return os.path.splitext((name or "").lower())[1]
 
 
+def can_inspect(filename: str | None) -> bool:
+    """Return True if we can peek INSIDE this archive WITHOUT downloading first.
+
+    ZIP/TAR/7z → yes (stdlib / py7zr).
+    RAR         → only if the unrar binary is on PATH.
+    Everything else → no (block without wasting bandwidth on a download).
+    """
+    import shutil
+    ext = _ext(filename or "")
+    if ext in ZIP_EXTS:
+        return True
+    if ext in TAR_EXTS or (filename or "").lower().endswith(
+        (".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz")
+    ):
+        return True
+    if ext == ".7z":
+        try:
+            import py7zr  # noqa: F401
+            return True
+        except ImportError:
+            return False
+    if ext == ".rar":
+        return bool(shutil.which("unrar") or shutil.which("unrar-nonfree")
+                    or shutil.which("bsdtar"))
+    # .z .ace .arj .lzh and everything else — no library available
+    return False
+
+
 def executable_label(head: bytes) -> str | None:
     """If the leading bytes are an executable/code signature, return its label."""
     for sig, label in EXECUTABLE_MAGIC:
