@@ -42,24 +42,30 @@ def _db() -> sqlite3.Connection:
         " session_enc BLOB,"
         " active INTEGER DEFAULT 1,"
         " plan TEXT DEFAULT 'free',"
+        " api_id INTEGER,"          # which API_ID this session was created under
         " created REAL,"
         " updated REAL)"
     )
+    # Migrate older DBs that predate the api_id column.
+    cols = {r[1] for r in con.execute("PRAGMA table_info(tenants)").fetchall()}
+    if "api_id" not in cols:
+        con.execute("ALTER TABLE tenants ADD COLUMN api_id INTEGER")
     return con
 
 
 def save_tenant(user_id: int, session: str, *, username: str = "",
-                phone: str = "", plan: str = "free") -> None:
+                phone: str = "", plan: str = "free", api_id: int | None = None) -> None:
     enc = _fernet().encrypt(session.encode())
     now = time.time()
     with _db() as con:
         con.execute(
-            "INSERT INTO tenants (user_id, username, phone, session_enc, active, plan, created, updated)"
-            " VALUES (?,?,?,?,1,?,?,?)"
+            "INSERT INTO tenants (user_id, username, phone, session_enc, active, plan, api_id, created, updated)"
+            " VALUES (?,?,?,?,1,?,?,?,?)"
             " ON CONFLICT(user_id) DO UPDATE SET"
             "   username=excluded.username, phone=excluded.phone,"
-            "   session_enc=excluded.session_enc, active=1, updated=excluded.updated",
-            (user_id, username, phone, enc, plan, now, now),
+            "   session_enc=excluded.session_enc, active=1, api_id=excluded.api_id,"
+            "   updated=excluded.updated",
+            (user_id, username, phone, enc, plan, api_id, now, now),
         )
 
 
@@ -90,19 +96,29 @@ def delete_tenant(user_id: int) -> None:
 def get_tenant(user_id: int) -> dict | None:
     with _db() as con:
         row = con.execute(
-            "SELECT user_id, username, phone, active, plan, created FROM tenants WHERE user_id=?",
+            "SELECT user_id, username, phone, active, plan, created, api_id FROM tenants WHERE user_id=?",
             (user_id,),
         ).fetchone()
     if not row:
         return None
     return {"user_id": row[0], "username": row[1], "phone": row[2],
-            "active": bool(row[3]), "plan": row[4], "created": row[5]}
+            "active": bool(row[3]), "plan": row[4], "created": row[5],
+            "api_id": row[6]}
 
 
 def active_tenants() -> list[int]:
     with _db() as con:
         rows = con.execute("SELECT user_id FROM tenants WHERE active=1").fetchall()
     return [r[0] for r in rows]
+
+
+def active_tenants_full() -> list[dict]:
+    """Active tenants with the api_id their session belongs to (for resume)."""
+    with _db() as con:
+        rows = con.execute(
+            "SELECT user_id, api_id FROM tenants WHERE active=1"
+        ).fetchall()
+    return [{"user_id": r[0], "api_id": r[1]} for r in rows]
 
 
 def all_tenants() -> list[dict]:

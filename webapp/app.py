@@ -40,7 +40,9 @@ from telethon.errors import (
 from telethon.sessions import StringSession
 
 from . import storage
-from .guard_runtime import TenantManager, CapacityError, API_ID, API_HASH
+from .guard_runtime import (
+    TenantManager, CapacityError, API_ID, API_HASH, API_POOL, api_hash_for,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 log = logging.getLogger("webapp")
@@ -129,7 +131,7 @@ async def _sweep_pending() -> None:
 async def send_code(req: CodeReq):
     user = verify_init_data(req.init_data)
     uid = int(user["id"])
-    if not (API_ID and API_HASH):
+    if not API_POOL:
         raise HTTPException(500, "API_ID/API_HASH not configured")
     await _sweep_pending()
     # Clean up any earlier pending login for this user (avoids leaked clients).
@@ -139,7 +141,9 @@ async def send_code(req: CodeReq):
             await old["client"].disconnect()
         except Exception:  # noqa: BLE001
             pass
-    client = TelegramClient(StringSession(), API_ID, API_HASH)
+    # Spread logins across the API pool so no single Telegram app carries all.
+    api_id, api_hash = manager.pick_api()
+    client = TelegramClient(StringSession(), api_id, api_hash)
     await client.connect()
     try:
         sent = await client.send_code_request(req.phone)
@@ -155,7 +159,7 @@ async def send_code(req: CodeReq):
         raise HTTPException(400, f"send_code failed: {e}")
     _pending[uid] = {"client": client, "phone": req.phone,
                      "phone_code_hash": sent.phone_code_hash, "ts": time.time(),
-                     "awaiting_password": False}
+                     "awaiting_password": False, "api_id": api_id}
     return {"ok": True, "message": "Telegram បានផ្ញើ code"}
 
 
@@ -209,10 +213,11 @@ async def sign_in(req: SignInReq):
     await client.disconnect()
     _pending.pop(uid, None)
 
+    api_id = p.get("api_id") or API_ID
     storage.save_tenant(uid, session, username=user.get("username", ""),
-                        phone=req.phone)
+                        phone=req.phone, api_id=api_id)
     try:
-        started = await manager.start(uid, session)
+        started = await manager.start(uid, session, api_id, api_hash_for(api_id))
     except CapacityError:
         storage.set_active(uid, False)
         return {"ok": True, "protected": False, "message": "platform ពេញ — សូមទាក់ទងអ្នកគ្រប់គ្រង"}
@@ -248,9 +253,11 @@ async def start(req: AuthReq):
     s = storage.get_session(uid)
     if not s:
         raise HTTPException(400, "មិនទាន់ register")
+    t = storage.get_tenant(uid)
+    api_id = (t or {}).get("api_id") or API_ID
     storage.set_active(uid, True)
     try:
-        ok = await manager.start(uid, s)
+        ok = await manager.start(uid, s, api_id, api_hash_for(api_id))
     except CapacityError:
         storage.set_active(uid, False)
         raise HTTPException(503, "platform ពេញ — សូមទាក់ទងអ្នកគ្រប់គ្រង")
@@ -274,11 +281,13 @@ async def healthz():
 
 @app.on_event("startup")
 async def _resume_tenants():
-    for uid in storage.active_tenants():
+    for t in storage.active_tenants_full():
+        uid = t["user_id"]
         s = storage.get_session(uid)
         if s:
+            api_id = t.get("api_id") or API_ID
             try:
-                await manager.start(uid, s)
+                await manager.start(uid, s, api_id, api_hash_for(api_id))
             except Exception as e:  # noqa: BLE001
                 log.warning("resume tenant %s failed: %s", uid, e)
     log.info("platform ready — %d tenants running", manager.count())

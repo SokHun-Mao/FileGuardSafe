@@ -28,6 +28,38 @@ log = logging.getLogger("guard_runtime")
 
 API_ID = int(os.getenv("API_ID", "0") or "0")
 API_HASH = os.getenv("API_HASH", "").strip()
+
+
+def _parse_pool() -> list[tuple[int, str]]:
+    """Read API_POOL='id:hash,id:hash' — lets us spread customer logins across
+    several Telegram apps so no single API_ID carries everyone (anti-flag).
+    Falls back to the single API_ID/API_HASH when API_POOL is unset."""
+    pool: list[tuple[int, str]] = []
+    for part in os.getenv("API_POOL", "").split(","):
+        part = part.strip()
+        if ":" not in part:
+            continue
+        sid, shash = part.split(":", 1)
+        try:
+            pool.append((int(sid.strip()), shash.strip()))
+        except ValueError:
+            continue
+    if not pool and API_ID and API_HASH:
+        pool.append((API_ID, API_HASH))
+    return pool
+
+
+API_POOL = _parse_pool()
+
+
+def api_hash_for(api_id: int | None) -> str:
+    """Hash that pairs with a given api_id (fallback to the single API_HASH)."""
+    for aid, ah in API_POOL:
+        if aid == api_id:
+            return ah
+    return API_HASH
+
+
 CHECK_LINKS = os.getenv("CHECK_LINKS", "true").strip().lower() in {"1", "true", "yes"}
 # Cap concurrent tenants so a small host (e.g. Render free 512MB) can't be
 # OOM-crashed. Raise it on a bigger server / VPS.
@@ -99,17 +131,33 @@ def _attach(client: TelegramClient) -> None:
 class TenantManager:
     def __init__(self) -> None:
         self._clients: dict[int, TelegramClient] = {}
+        self._api: dict[int, int] = {}  # user_id -> api_id in use
 
     def is_running(self, user_id: int) -> bool:
         c = self._clients.get(user_id)
         return bool(c and c.is_connected())
 
-    async def start(self, user_id: int, session_string: str) -> bool:
+    def pick_api(self) -> tuple[int, str]:
+        """Choose the least-loaded API from the pool for a NEW login."""
+        if not API_POOL:
+            raise RuntimeError("no API_ID/API_HASH or API_POOL configured")
+        counts = {aid: 0 for aid, _ in API_POOL}
+        for aid in self._api.values():
+            if aid in counts:
+                counts[aid] += 1
+        aid = min(API_POOL, key=lambda p: counts.get(p[0], 0))[0]
+        return aid, api_hash_for(aid)
+
+    async def start(self, user_id: int, session_string: str,
+                    api_id: int | None = None, api_hash: str = "") -> bool:
         if self.is_running(user_id):
             return True
         if self.count() >= MAX_TENANTS:
             raise CapacityError(f"platform is full ({MAX_TENANTS} max)")
-        client = TelegramClient(StringSession(session_string), API_ID, API_HASH)
+        # Default to the single API for legacy tenants (api_id is NULL in old rows).
+        aid = api_id or API_ID
+        ahash = api_hash or api_hash_for(aid) or API_HASH
+        client = TelegramClient(StringSession(session_string), aid, ahash)
         _attach(client)
         await client.connect()
         if not await client.is_user_authorized():
@@ -117,10 +165,12 @@ class TenantManager:
             log.warning("tenant %s not authorized", user_id)
             return False
         self._clients[user_id] = client
-        log.info("tenant %s guard started", user_id)
+        self._api[user_id] = aid
+        log.info("tenant %s guard started (api_id=%s)", user_id, aid)
         return True
 
     async def stop(self, user_id: int) -> None:
+        self._api.pop(user_id, None)
         c = self._clients.pop(user_id, None)
         if c:
             try:
