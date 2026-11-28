@@ -84,16 +84,35 @@ def verify_init_data(init_data: str) -> dict:
     return user
 
 
-class CodeReq(BaseModel):
+class AuthReq(BaseModel):
+    """Just the signed Telegram identity — used by start/stop."""
     init_data: str
+
+
+class CodeReq(AuthReq):
     phone: str
 
 
-class SignInReq(BaseModel):
-    init_data: str
+class SignInReq(AuthReq):
     phone: str
     code: str
     password: str | None = None
+
+
+# Abandoned logins (send_code with no sign_in) must not keep a client open
+# forever. We sweep anything older than this on each auth call.
+PENDING_TTL = int(os.getenv("PENDING_TTL", "600"))  # 10 min
+
+
+async def _sweep_pending() -> None:
+    now = time.time()
+    for uid, p in list(_pending.items()):
+        if now - p.get("ts", now) > PENDING_TTL:
+            _pending.pop(uid, None)
+            try:
+                await p["client"].disconnect()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 # --------------------------------------------------------------------------
@@ -105,6 +124,7 @@ async def send_code(req: CodeReq):
     uid = int(user["id"])
     if not (API_ID and API_HASH):
         raise HTTPException(500, "API_ID/API_HASH not configured")
+    await _sweep_pending()
     # Clean up any earlier pending login for this user (avoids leaked clients).
     old = _pending.pop(uid, None)
     if old:
@@ -120,7 +140,8 @@ async def send_code(req: CodeReq):
         await client.disconnect()
         raise HTTPException(400, f"send_code failed: {e}")
     _pending[uid] = {"client": client, "phone": req.phone,
-                     "phone_code_hash": sent.phone_code_hash, "ts": time.time()}
+                     "phone_code_hash": sent.phone_code_hash, "ts": time.time(),
+                     "awaiting_password": False}
     return {"ok": True, "message": "Telegram បានផ្ញើ code"}
 
 
@@ -133,17 +154,26 @@ async def sign_in(req: SignInReq):
         raise HTTPException(400, "សូម send code មុនសិន")
     client: TelegramClient = p["client"]
     try:
-        try:
-            await client.sign_in(req.phone, req.code, phone_code_hash=p["phone_code_hash"])
-        except SessionPasswordNeededError:
+        if p.get("awaiting_password"):
+            # Code was already accepted on a previous call; only the 2FA
+            # password is missing. Re-sending the (now used) code would fail,
+            # so go straight to the password step.
             if not req.password:
                 return {"ok": False, "need_password": True}
             await client.sign_in(password=req.password)
+        else:
+            try:
+                await client.sign_in(req.phone, req.code,
+                                     phone_code_hash=p["phone_code_hash"])
+            except SessionPasswordNeededError:
+                if not req.password:
+                    p["awaiting_password"] = True
+                    p["ts"] = time.time()  # keep the pending login alive
+                    return {"ok": False, "need_password": True}
+                await client.sign_in(password=req.password)
         session = client.session.save()
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, f"sign_in failed: {e}")
-    finally:
-        pass
 
     await client.disconnect()
     _pending.pop(uid, None)
@@ -172,7 +202,7 @@ async def status(init_data: str):
 
 
 @app.post("/api/stop")
-async def stop(req: CodeReq):
+async def stop(req: AuthReq):
     user = verify_init_data(req.init_data)
     uid = int(user["id"])
     await manager.stop(uid)
@@ -181,7 +211,7 @@ async def stop(req: CodeReq):
 
 
 @app.post("/api/start")
-async def start(req: CodeReq):
+async def start(req: AuthReq):
     user = verify_init_data(req.init_data)
     uid = int(user["id"])
     s = storage.get_session(uid)
