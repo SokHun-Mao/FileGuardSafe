@@ -59,44 +59,47 @@ body{font-family:-apple-system,"Segoe UI",system-ui,sans-serif;color:var(--fg);b
 .search::placeholder{color:#4a5a74}
 
 /* TENANT ROW */
-.tenant{padding:13px 16px;border-bottom:1px solid rgba(255,255,255,.03);
+.tenant{padding:12px 14px;border-bottom:1px solid rgba(255,255,255,.03);
   display:flex;align-items:center;gap:10px;transition:.12s}
 .tenant:last-child{border-bottom:0}
 .tenant:hover{background:rgba(255,255,255,.02)}
 .tenant.blocked-row{opacity:.55}
-.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;
-  font-size:15px;font-weight:800;flex:0 0 auto;border:2px solid transparent}
+.av{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;
+  font-size:14px;font-weight:800;flex:0 0 auto;border:2px solid transparent}
 .av.run{border-color:rgba(46,230,166,.4);background:rgba(46,230,166,.1);color:var(--ok)}
 .av.idle{border-color:rgba(255,179,71,.3);background:rgba(255,179,71,.08);color:var(--warn)}
 .av.off{border-color:rgba(255,90,106,.25);background:rgba(255,90,106,.07);color:var(--bad)}
 .av.blk{border-color:rgba(122,139,166,.3);background:rgba(122,139,166,.07);color:var(--muted)}
 .tinfo{flex:1;min-width:0}
-.tname{font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tphone{font-size:11.5px;color:var(--muted);margin-top:1px}
-.tmeta{font-size:10px;color:#3d4f68;margin-top:2px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-.pill{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:20px}
-.dot2{width:6px;height:6px;border-radius:50%}
+.tname{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tphone{font-size:11px;color:var(--muted);margin-top:1px}
+.tmeta{font-size:10px;color:#3d4f68;margin-top:3px;display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+/* plan selector inline in info */
+.plan-sel{background:rgba(0,0,0,.4);border:1px solid var(--brd);color:var(--fg);
+  padding:3px 6px;border-radius:7px;font-size:10.5px;font-weight:600;outline:none;cursor:pointer;max-width:90px}
+.plan-sel:focus{border-color:var(--accent)}
+.plan-sel option{background:#0d1120}
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:700;padding:2px 7px;border-radius:20px}
+.dot2{width:5px;height:5px;border-radius:50%}
 .pill.on{background:rgba(46,230,166,.12);color:var(--ok);border:1px solid rgba(46,230,166,.2)}
 .pill.on .dot2{background:var(--ok);animation:pulse2 1.8s infinite;box-shadow:0 0 0 0 rgba(46,230,166,.5)}
 .pill.idle{background:rgba(255,179,71,.1);color:var(--warn);border:1px solid rgba(255,179,71,.18)}
 .pill.idle .dot2{background:var(--warn)}
 .pill.off{background:rgba(255,90,106,.09);color:var(--bad);border:1px solid rgba(255,90,106,.15)}
 .pill.off .dot2{background:var(--bad)}
-@keyframes pulse2{70%{box-shadow:0 0 0 7px rgba(46,230,166,0)}100%{box-shadow:0 0 0 0 rgba(46,230,166,0)}}
+@keyframes pulse2{70%{box-shadow:0 0 0 6px rgba(46,230,166,0)}100%{box-shadow:0 0 0 0 rgba(46,230,166,0)}}
 
-.plan-sel{background:rgba(0,0,0,.35);border:1px solid var(--brd);color:var(--fg);
-  padding:4px 7px;border-radius:8px;font-size:11px;font-weight:600;outline:none;cursor:pointer}
-.plan-sel:focus{border-color:var(--accent)}
-.plan-sel option{background:#0d1120}
-.actions{display:flex;gap:4px;align-items:center;flex:0 0 auto}
-.tbtn{padding:6px 11px;border-radius:9px;border:0;font-size:11.5px;font-weight:700;cursor:pointer;transition:.12s;display:flex;align-items:center;gap:4px}
-.tbtn:active{transform:scale(.94)}.tbtn:disabled{opacity:.4;cursor:default}
+/* Icon-only action buttons */
+.actions{display:flex;gap:5px;align-items:center;flex:0 0 auto}
+.tbtn{width:32px;height:32px;border-radius:10px;border:0;font-size:14px;
+  font-weight:700;cursor:pointer;transition:.12s;display:grid;place-items:center;padding:0}
+.tbtn:active{transform:scale(.88)}.tbtn:disabled{opacity:.35;cursor:default}
 .tbtn.start{background:rgba(46,230,166,.14);color:var(--ok)}
 .tbtn.stop{background:rgba(255,90,106,.13);color:var(--bad)}
 .tbtn.block-btn{background:rgba(255,179,71,.12);color:var(--warn)}
 .tbtn.unblock-btn{background:rgba(46,230,166,.1);color:var(--ok)}
 .tbtn.kick-btn{background:rgba(167,139,250,.12);color:var(--purple)}
-.tbtn.del{background:rgba(255,255,255,.05);color:#4a5a74;padding:6px 9px}
+.tbtn.del{background:rgba(255,255,255,.05);color:#4a5a74}
 .tbtn.del:hover{background:rgba(255,90,106,.1);color:var(--bad)}
 
 /* LOGS */
@@ -274,15 +277,14 @@ function renderTenants(){
       act?'<span class="pill idle"><span class="dot2"></span>Active</span>':
       '<span class="pill off"><span class="dot2"></span>Off</span>';
     const name=t.username?"@"+esc(t.username):"<span style='color:var(--muted)'>(no username)</span>";
-    const planTag=`<span class="plan-tag">${esc(t.plan||"free")}</span>`;
-    const blockedTag=blk?'<span class="plan-tag blocked-tag">BLOCKED</span>':'';
+    const blockedTag=blk?'<span class="plan-tag blocked-tag">BAN</span>':'';
     const startStop=!run?
       `<button class="tbtn start" onclick="adminStart(${t.user_id},this)">▶</button>`:
       `<button class="tbtn stop" onclick="adminStop(${t.user_id},this)">⏹</button>`;
     const blockBtn=blk?
       `<button class="tbtn unblock-btn" onclick="adminBlock(${t.user_id},this)" title="Unblock">✅</button>`:
       `<button class="tbtn block-btn" onclick="adminBlock(${t.user_id},this)" title="Block">🚫</button>`;
-    const planSel=`<select class="plan-sel" onchange="adminPlan(${t.user_id},this.value)">
+    const planSel=`<select class="plan-sel" onchange="adminPlan(${t.user_id},this.value)" title="Change plan">
       <option value="free"${t.plan==="free"?" selected":""}>Free</option>
       <option value="pro"${t.plan==="pro"?" selected":""}>Pro</option>
       <option value="unlimited"${t.plan==="unlimited"?" selected":""}>Unlimited</option>
@@ -292,11 +294,9 @@ function renderTenants(){
       <div class="tinfo">
         <div class="tname">${name}</div>
         <div class="tphone">${esc(t.phone||"—")}</div>
-        <div class="tmeta">${planTag}${blockedTag}<span style="color:#3d4f68">ID:${t.user_id}</span></div>
+        <div class="tmeta">${pill}${blockedTag}${planSel}<span style="color:#3d4f68;font-size:10px">ID:${t.user_id}</span></div>
       </div>
-      ${pill}
       <div class="actions">
-        ${planSel}
         ${startStop}
         ${blockBtn}
         <button class="tbtn kick-btn" onclick="adminKick(${t.user_id},this)" title="Force logout">👢</button>
