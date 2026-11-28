@@ -69,17 +69,30 @@ def _init_schema(pool: "psycopg2.pool.ThreadedConnectionPool") -> None:
                     active      INTEGER DEFAULT 1,
                     plan        TEXT DEFAULT 'free',
                     api_id      INTEGER,
+                    blocked     INTEGER DEFAULT 0,
                     created     DOUBLE PRECISION,
                     updated     DOUBLE PRECISION
                 )
             """)
-            # Migrate older schemas that predate the api_id column.
+            for col, defn in [("api_id", "INTEGER"), ("blocked", "INTEGER DEFAULT 0")]:
+                cur.execute("""
+                    SELECT column_name FROM information_schema.columns
+                    WHERE table_name='tenants' AND column_name=%s
+                """, (col,))
+                if not cur.fetchone():
+                    cur.execute(f"ALTER TABLE tenants ADD COLUMN {col} {defn}")
             cur.execute("""
-                SELECT column_name FROM information_schema.columns
-                WHERE table_name = 'tenants' AND column_name = 'api_id'
+                CREATE TABLE IF NOT EXISTS scan_events (
+                    id       BIGSERIAL PRIMARY KEY,
+                    user_id  BIGINT,
+                    filename TEXT,
+                    reason   TEXT,
+                    layer    TEXT,
+                    ts       DOUBLE PRECISION
+                )
             """)
-            if not cur.fetchone():
-                cur.execute("ALTER TABLE tenants ADD COLUMN api_id INTEGER")
+            cur.execute("CREATE INDEX IF NOT EXISTS se_ts  ON scan_events(ts DESC)")
+            cur.execute("CREATE INDEX IF NOT EXISTS se_uid ON scan_events(user_id)")
         conn.commit()
     finally:
         pool.putconn(conn)
@@ -171,7 +184,7 @@ def get_tenant(user_id: int) -> dict | None:
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT user_id, username, phone, active, plan, created, api_id "
+                "SELECT user_id, username, phone, active, plan, created, api_id, blocked "
                 "FROM tenants WHERE user_id = %s",
                 (user_id,),
             )
@@ -182,7 +195,7 @@ def get_tenant(user_id: int) -> dict | None:
         return None
     return {"user_id": row[0], "username": row[1], "phone": row[2],
             "active": bool(row[3]), "plan": row[4], "created": row[5],
-            "api_id": row[6]}
+            "api_id": row[6], "blocked": bool(row[7])}
 
 
 def active_tenants() -> list[int]:
@@ -213,11 +226,89 @@ def all_tenants() -> list[dict]:
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT user_id, username, phone, active, plan, created "
+                "SELECT user_id, username, phone, active, plan, created, blocked "
                 "FROM tenants ORDER BY created DESC"
             )
             rows = cur.fetchall()
     finally:
         _get_pool().putconn(conn)
     return [{"user_id": r[0], "username": r[1], "phone": r[2],
-             "active": bool(r[3]), "plan": r[4], "created": r[5]} for r in rows]
+             "active": bool(r[3]), "plan": r[4], "created": r[5],
+             "blocked": bool(r[6])} for r in rows]
+
+
+def set_plan(user_id: int, plan: str) -> None:
+    conn = _get_pool().getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE tenants SET plan=%s, updated=%s WHERE user_id=%s",
+                        (plan, time.time(), user_id))
+        conn.commit()
+    finally:
+        _get_pool().putconn(conn)
+
+
+def set_blocked(user_id: int, blocked: bool) -> None:
+    conn = _get_pool().getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE tenants SET blocked=%s, updated=%s WHERE user_id=%s",
+                        (1 if blocked else 0, time.time(), user_id))
+        conn.commit()
+    finally:
+        _get_pool().putconn(conn)
+
+
+def log_scan_event(user_id: int, filename: str, reason: str, layer: str) -> None:
+    try:
+        pool = _get_pool()
+    except Exception:
+        return
+    conn = pool.getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO scan_events (user_id, filename, reason, layer, ts) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (user_id, (filename or "")[:200], (reason or "")[:500], layer, time.time()),
+            )
+        conn.commit()
+    except Exception:
+        pass
+    finally:
+        pool.putconn(conn)
+
+
+def get_scan_events(user_id: int | None = None, limit: int = 50) -> list[dict]:
+    conn = _get_pool().getconn()
+    try:
+        with conn.cursor() as cur:
+            if user_id:
+                cur.execute(
+                    "SELECT user_id,filename,reason,layer,ts FROM scan_events "
+                    "WHERE user_id=%s ORDER BY ts DESC LIMIT %s", (user_id, limit))
+            else:
+                cur.execute(
+                    "SELECT user_id,filename,reason,layer,ts FROM scan_events "
+                    "ORDER BY ts DESC LIMIT %s", (limit,))
+            rows = cur.fetchall()
+    finally:
+        _get_pool().putconn(conn)
+    return [{"user_id": r[0], "filename": r[1], "reason": r[2],
+             "layer": r[3], "ts": r[4]} for r in rows]
+
+
+def get_scan_stats() -> dict:
+    conn = _get_pool().getconn()
+    try:
+        with conn.cursor() as cur:
+            day_ago = time.time() - 86400
+            cur.execute("SELECT COUNT(*) FROM scan_events WHERE ts>=%s", (day_ago,))
+            today = cur.fetchone()[0]
+            cur.execute("SELECT COUNT(*) FROM scan_events")
+            total = cur.fetchone()[0]
+            cur.execute("SELECT layer,COUNT(*) FROM scan_events GROUP BY layer ORDER BY COUNT(*) DESC")
+            by_layer = {r[0]: r[1] for r in cur.fetchall()}
+    finally:
+        _get_pool().putconn(conn)
+    return {"today": today, "total": total, "by_layer": by_layer}

@@ -26,6 +26,7 @@ from telethon.sessions import StringSession
 
 import links
 import scanner
+from . import storage as _storage
 
 log = logging.getLogger("guard_runtime")
 
@@ -222,6 +223,8 @@ def _attach(client: TelegramClient, sem: asyncio.Semaphore, uid: int) -> None:
                 pass
         log.warning("BLOCKED name=%r reason=%r chat=%s", name, reason, event.chat_id)
         asyncio.create_task(_notify_owner(uid, name, reason, "guard"))
+        loop = asyncio.get_event_loop()
+        loop.run_in_executor(None, _storage.log_scan_event, uid, name, reason, "guard")
 
 
 class TenantManager:
@@ -251,6 +254,12 @@ class TenantManager:
             return True
         if self.count() >= MAX_TENANTS:
             raise CapacityError(f"platform is full ({MAX_TENANTS} max)")
+        try:
+            if _storage.get_tenant(user_id) and _storage.get_tenant(user_id).get("blocked"):
+                log.warning("tenant %s is blocked — refusing to start", user_id)
+                return False
+        except Exception:
+            pass
         # Default to the single API for legacy tenants (api_id is NULL in old rows).
         aid = api_id or API_ID
         ahash = api_hash or api_hash_for(aid) or API_HASH

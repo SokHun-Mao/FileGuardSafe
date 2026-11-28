@@ -2,203 +2,232 @@
 <html lang="km">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>FileGuard Admin</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-  :root{
-    --bg:#080c14;--bg2:#0d1120;--card:rgba(255,255,255,.045);--brd:rgba(255,255,255,.07);
-    --fg:#eef3fa;--muted:#7a8ba6;--accent:#4da3ff;--accent2:#22d3ee;
-    --ok:#2ee6a6;--bad:#ff5a6a;--warn:#ffb347;--purple:#a78bfa;
-  }
-  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0;padding:0}
-  html,body{min-height:100%}
-  body{font-family:-apple-system,"Segoe UI",system-ui,sans-serif;color:var(--fg);
-    background:var(--bg);-webkit-font-smoothing:antialiased;padding-bottom:40px}
+:root{--bg:#080c14;--bg2:#0d1120;--card:rgba(255,255,255,.045);--brd:rgba(255,255,255,.07);
+  --fg:#eef3fa;--muted:#7a8ba6;--accent:#4da3ff;--ok:#2ee6a6;--bad:#ff5a6a;--warn:#ffb347;--purple:#a78bfa;}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0;padding:0}
+html,body{min-height:100%}
+body{font-family:-apple-system,"Segoe UI",system-ui,sans-serif;color:var(--fg);background:var(--bg);
+  -webkit-font-smoothing:antialiased;padding-bottom:50px}
 
-  /* ── HEADER ── */
-  .hero{
-    padding:22px 18px 20px;
-    background:linear-gradient(160deg,rgba(77,163,255,.13) 0%,rgba(34,211,238,.06) 60%,transparent 100%);
-    border-bottom:1px solid var(--brd);
-    display:flex;align-items:center;gap:14px;
-  }
-  .hero-icon{
-    width:50px;height:50px;border-radius:16px;display:grid;place-items:center;font-size:24px;
-    background:linear-gradient(145deg,#1a3a6e,#0e1f3d);
-    border:1px solid rgba(77,163,255,.3);
-    box-shadow:0 0 0 5px rgba(77,163,255,.07);
-    flex:0 0 auto;
-  }
-  .hero-txt h1{font-size:19px;font-weight:800;
-    background:linear-gradient(90deg,#eaf3ff,#7ec8ff);-webkit-background-clip:text;background-clip:text;color:transparent}
-  .hero-txt p{font-size:11.5px;color:var(--muted);margin-top:2px}
-  .refresh-btn{
-    margin-left:auto;padding:9px 16px;border-radius:12px;border:1px solid rgba(77,163,255,.25);
-    background:rgba(77,163,255,.1);color:var(--accent);font-size:13px;font-weight:700;cursor:pointer;
-    display:flex;align-items:center;gap:6px;transition:.15s;white-space:nowrap;
-  }
-  .refresh-btn:active{opacity:.6}
-  .spin-icon{display:inline-block;animation:rot .8s linear infinite}
-  @keyframes rot{to{transform:rotate(360deg)}}
+/* HEADER */
+.hero{padding:18px 16px 16px;
+  background:linear-gradient(160deg,rgba(77,163,255,.12) 0%,rgba(34,211,238,.05) 60%,transparent 100%);
+  border-bottom:1px solid var(--brd);display:flex;align-items:center;gap:12px}
+.hero-icon{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;font-size:22px;
+  background:linear-gradient(145deg,#1a3a6e,#0e1f3d);border:1px solid rgba(77,163,255,.3);flex:0 0 auto}
+.hero-txt h1{font-size:18px;font-weight:800;
+  background:linear-gradient(90deg,#eaf3ff,#7ec8ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero-txt p{font-size:11px;color:var(--muted);margin-top:1px}
+.refresh-btn{margin-left:auto;padding:8px 14px;border-radius:11px;border:1px solid rgba(77,163,255,.25);
+  background:rgba(77,163,255,.1);color:var(--accent);font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.refresh-btn:active{opacity:.6}
 
-  .wrap{max-width:600px;margin:0 auto;padding:16px 14px 0}
+.wrap{max-width:600px;margin:0 auto;padding:14px 13px 0}
 
-  /* ── STATS ── */
-  .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:16px}
-  .stat{
-    background:var(--card);border:1px solid var(--brd);border-radius:18px;
-    padding:18px 16px;position:relative;overflow:hidden;
-  }
-  .stat::before{content:"";position:absolute;top:-30px;right:-20px;
-    width:80px;height:80px;border-radius:50%;opacity:.08}
-  .stat.s1::before{background:var(--accent)}
-  .stat.s2::before{background:var(--ok)}
-  .stat.s3::before{background:var(--warn)}
-  .stat.s4::before{background:var(--bad)}
-  .stat-ico{font-size:20px;margin-bottom:8px}
-  .stat-n{font-size:32px;font-weight:800;line-height:1}
-  .stat-l{font-size:11.5px;color:var(--muted);margin-top:4px;font-weight:500}
-  .s1 .stat-n{color:var(--accent)} .s2 .stat-n{color:var(--ok)}
-  .s3 .stat-n{color:var(--warn)}  .s4 .stat-n{color:var(--bad)}
+/* STATS */
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:9px;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--brd);border-radius:16px;padding:15px 14px;position:relative;overflow:hidden}
+.stat::after{content:"";position:absolute;top:-25px;right:-15px;width:70px;height:70px;border-radius:50%;opacity:.08}
+.s1::after{background:var(--accent)}.s2::after{background:var(--ok)}.s3::after{background:var(--warn)}.s4::after{background:var(--bad)}
+.stat-ico{font-size:18px;margin-bottom:6px}
+.stat-n{font-size:28px;font-weight:800;line-height:1}
+.stat-l{font-size:11px;color:var(--muted);margin-top:3px}
+.s1 .stat-n{color:var(--accent)}.s2 .stat-n{color:var(--ok)}.s3 .stat-n{color:var(--warn)}.s4 .stat-n{color:var(--bad)}
 
-  /* ── TENANTS CARD ── */
-  .tcard{background:var(--card);border:1px solid var(--brd);border-radius:20px;overflow:hidden}
-  .tcard-hdr{
-    padding:14px 18px;border-bottom:1px solid var(--brd);
-    display:flex;align-items:center;gap:10px;
-  }
-  .tcard-hdr-title{font-weight:700;font-size:14px;display:flex;align-items:center;gap:7px}
-  .count-badge{
-    background:rgba(77,163,255,.15);color:var(--accent);
-    border:1px solid rgba(77,163,255,.25);border-radius:20px;
-    font-size:11px;font-weight:700;padding:2px 9px;
-  }
-  .search{
-    margin-left:auto;background:rgba(0,0,0,.35);border:1px solid var(--brd);
-    color:var(--fg);padding:8px 13px;border-radius:11px;font-size:13px;
-    outline:none;width:150px;transition:.2s;
-  }
-  .search:focus{border-color:var(--accent);width:170px}
-  .search::placeholder{color:#4a5a74}
+/* TABS */
+.tabs{display:flex;gap:6px;margin-bottom:12px;background:rgba(0,0,0,.3);
+  border:1px solid var(--brd);border-radius:14px;padding:5px}
+.tab{flex:1;padding:9px 6px;border-radius:10px;border:0;background:transparent;
+  color:var(--muted);font-size:12.5px;font-weight:600;cursor:pointer;transition:.2s;text-align:center}
+.tab.active{background:rgba(77,163,255,.15);color:var(--accent);border:1px solid rgba(77,163,255,.2)}
+.tab:active{opacity:.7}
+.panel{display:none}.panel.active{display:block}
 
-  /* ── TENANT ROW ── */
-  .tenant{
-    padding:14px 18px;border-bottom:1px solid rgba(255,255,255,.035);
-    display:flex;align-items:center;gap:12px;transition:.15s;
-  }
-  .tenant:last-child{border-bottom:0}
-  .tenant:hover{background:rgba(255,255,255,.025)}
+/* CARD */
+.tcard{background:var(--card);border:1px solid var(--brd);border-radius:18px;overflow:hidden;margin-bottom:12px}
+.tcard-hdr{padding:13px 16px;border-bottom:1px solid var(--brd);display:flex;align-items:center;gap:8px}
+.tcard-title{font-weight:700;font-size:13.5px;display:flex;align-items:center;gap:7px;flex:1}
+.badge-cnt{background:rgba(77,163,255,.15);color:var(--accent);border:1px solid rgba(77,163,255,.2);
+  border-radius:20px;font-size:10.5px;font-weight:700;padding:2px 8px}
+.search{background:rgba(0,0,0,.35);border:1px solid var(--brd);color:var(--fg);
+  padding:7px 11px;border-radius:10px;font-size:12.5px;outline:none;width:140px;transition:.2s}
+.search:focus{border-color:var(--accent);width:160px}
+.search::placeholder{color:#4a5a74}
 
-  .av{
-    width:42px;height:42px;border-radius:50%;
-    display:grid;place-items:center;font-size:17px;font-weight:800;
-    flex:0 0 auto;border:2px solid transparent;
-  }
-  .av.running{border-color:rgba(46,230,166,.4);background:rgba(46,230,166,.1);color:var(--ok)}
-  .av.idle{border-color:rgba(255,179,71,.3);background:rgba(255,179,71,.08);color:var(--warn)}
-  .av.off{border-color:rgba(255,90,106,.25);background:rgba(255,90,106,.07);color:var(--bad)}
+/* TENANT ROW */
+.tenant{padding:13px 16px;border-bottom:1px solid rgba(255,255,255,.03);
+  display:flex;align-items:center;gap:10px;transition:.12s}
+.tenant:last-child{border-bottom:0}
+.tenant:hover{background:rgba(255,255,255,.02)}
+.tenant.blocked-row{opacity:.55}
+.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;
+  font-size:15px;font-weight:800;flex:0 0 auto;border:2px solid transparent}
+.av.run{border-color:rgba(46,230,166,.4);background:rgba(46,230,166,.1);color:var(--ok)}
+.av.idle{border-color:rgba(255,179,71,.3);background:rgba(255,179,71,.08);color:var(--warn)}
+.av.off{border-color:rgba(255,90,106,.25);background:rgba(255,90,106,.07);color:var(--bad)}
+.av.blk{border-color:rgba(122,139,166,.3);background:rgba(122,139,166,.07);color:var(--muted)}
+.tinfo{flex:1;min-width:0}
+.tname{font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tphone{font-size:11.5px;color:var(--muted);margin-top:1px}
+.tmeta{font-size:10px;color:#3d4f68;margin-top:2px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:20px}
+.dot2{width:6px;height:6px;border-radius:50%}
+.pill.on{background:rgba(46,230,166,.12);color:var(--ok);border:1px solid rgba(46,230,166,.2)}
+.pill.on .dot2{background:var(--ok);animation:pulse2 1.8s infinite;box-shadow:0 0 0 0 rgba(46,230,166,.5)}
+.pill.idle{background:rgba(255,179,71,.1);color:var(--warn);border:1px solid rgba(255,179,71,.18)}
+.pill.idle .dot2{background:var(--warn)}
+.pill.off{background:rgba(255,90,106,.09);color:var(--bad);border:1px solid rgba(255,90,106,.15)}
+.pill.off .dot2{background:var(--bad)}
+@keyframes pulse2{70%{box-shadow:0 0 0 7px rgba(46,230,166,0)}100%{box-shadow:0 0 0 0 rgba(46,230,166,0)}}
 
-  .tinfo{flex:1;min-width:0}
-  .tname{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .tphone{font-size:12px;color:var(--muted);margin-top:2px}
-  .tmeta{font-size:10.5px;color:#3d4f68;margin-top:2px;display:flex;gap:8px}
+.plan-sel{background:rgba(0,0,0,.35);border:1px solid var(--brd);color:var(--fg);
+  padding:4px 7px;border-radius:8px;font-size:11px;font-weight:600;outline:none;cursor:pointer}
+.plan-sel:focus{border-color:var(--accent)}
+.plan-sel option{background:#0d1120}
+.actions{display:flex;gap:4px;align-items:center;flex:0 0 auto}
+.tbtn{padding:6px 11px;border-radius:9px;border:0;font-size:11.5px;font-weight:700;cursor:pointer;transition:.12s;display:flex;align-items:center;gap:4px}
+.tbtn:active{transform:scale(.94)}.tbtn:disabled{opacity:.4;cursor:default}
+.tbtn.start{background:rgba(46,230,166,.14);color:var(--ok)}
+.tbtn.stop{background:rgba(255,90,106,.13);color:var(--bad)}
+.tbtn.block-btn{background:rgba(255,179,71,.12);color:var(--warn)}
+.tbtn.unblock-btn{background:rgba(46,230,166,.1);color:var(--ok)}
+.tbtn.kick-btn{background:rgba(167,139,250,.12);color:var(--purple)}
+.tbtn.del{background:rgba(255,255,255,.05);color:#4a5a74;padding:6px 9px}
+.tbtn.del:hover{background:rgba(255,90,106,.1);color:var(--bad)}
 
-  .pill{
-    display:inline-flex;align-items:center;gap:5px;
-    font-size:11px;font-weight:700;padding:4px 10px;border-radius:20px;white-space:nowrap;
-  }
-  .pill .dot2{width:7px;height:7px;border-radius:50%}
-  .pill.on{background:rgba(46,230,166,.12);color:var(--ok);border:1px solid rgba(46,230,166,.2)}
-  .pill.on .dot2{background:var(--ok);box-shadow:0 0 0 0 rgba(46,230,166,.5);animation:pulse2 1.8s infinite}
-  .pill.idle{background:rgba(255,179,71,.1);color:var(--warn);border:1px solid rgba(255,179,71,.2)}
-  .pill.idle .dot2{background:var(--warn)}
-  .pill.off{background:rgba(255,90,106,.09);color:var(--bad);border:1px solid rgba(255,90,106,.18)}
-  .pill.off .dot2{background:var(--bad)}
-  @keyframes pulse2{70%{box-shadow:0 0 0 7px rgba(46,230,166,0)}100%{box-shadow:0 0 0 0 rgba(46,230,166,0)}}
+/* LOGS */
+.log-row{padding:11px 16px;border-bottom:1px solid rgba(255,255,255,.03);font-size:12px}
+.log-row:last-child{border-bottom:0}
+.log-name{font-weight:700;color:var(--fg);margin-bottom:3px;word-break:break-all}
+.log-reason{color:var(--muted);font-size:11px;line-height:1.4}
+.log-meta{display:flex;gap:8px;margin-top:4px;font-size:10px;color:#3d4f68}
+.layer-tag{padding:1px 7px;border-radius:6px;font-weight:700;font-size:10px}
+.lt-rules{background:rgba(255,90,106,.12);color:var(--bad)}
+.lt-archive{background:rgba(255,179,71,.12);color:var(--warn)}
+.lt-yara{background:rgba(167,139,250,.12);color:var(--purple)}
+.lt-content{background:rgba(77,163,255,.12);color:var(--accent)}
+.lt-clamav{background:rgba(46,230,166,.1);color:var(--ok)}
+.lt-guard{background:rgba(255,90,106,.1);color:var(--bad)}
+.lt-other{background:rgba(122,139,166,.1);color:var(--muted)}
 
-  .actions{display:flex;gap:5px;align-items:center;flex:0 0 auto}
-  .tbtn{
-    padding:7px 13px;border-radius:10px;border:0;font-size:12px;font-weight:700;
-    cursor:pointer;transition:.15s;display:flex;align-items:center;gap:5px;
-  }
-  .tbtn:active{transform:scale(.95)}
-  .tbtn:disabled{opacity:.4;cursor:default}
-  .tbtn.start{background:rgba(46,230,166,.15);color:var(--ok)}
-  .tbtn.stop{background:rgba(255,90,106,.14);color:var(--bad)}
-  .tbtn.del{background:rgba(255,255,255,.06);color:#4a5a74;padding:7px 10px}
-  .tbtn.del:hover{background:rgba(255,90,106,.12);color:var(--bad)}
+/* BROADCAST */
+.bc-form{padding:16px}
+.bc-form textarea{width:100%;background:rgba(0,0,0,.3);border:1px solid var(--brd);color:var(--fg);
+  padding:12px 14px;border-radius:12px;font-size:14px;resize:vertical;min-height:100px;outline:none;font-family:inherit}
+.bc-form textarea:focus{border-color:var(--accent)}
+.bc-btn{width:100%;margin-top:12px;padding:13px;border:0;border-radius:12px;
+  background:linear-gradient(135deg,var(--accent),#2b7fe0);color:#fff;font-size:14px;
+  font-weight:700;cursor:pointer;transition:.12s}
+.bc-btn:active{transform:scale(.98)}.bc-btn:disabled{opacity:.5}
+.bc-result{margin-top:10px;text-align:center;font-size:13px;color:var(--ok)}
 
-  .empty{padding:50px 20px;text-align:center;color:var(--muted);font-size:14px;line-height:2}
-  .spin{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.25);
-    border-top-color:#fff;border-radius:50%;animation:rot .7s linear infinite;vertical-align:-2px}
-  .err-banner{
-    background:rgba(255,90,106,.1);border:1px solid rgba(255,90,106,.25);
-    color:var(--bad);padding:12px 16px;border-radius:14px;margin-bottom:14px;
-    font-size:13px;text-align:center;display:none;
-  }
-  .ts{font-size:11px;color:#3d4f68;text-align:right;margin-top:10px;padding:0 2px}
+/* LAYER BREAKDOWN */
+.layer-breakdown{display:flex;flex-wrap:wrap;gap:6px;padding:12px 16px;border-top:1px solid var(--brd)}
+.lbr-item{display:flex;align-items:center;gap:5px;font-size:11.5px}
+.lbr-n{font-weight:800;color:var(--fg)}
+.lbr-l{color:var(--muted)}
 
-  .plan-tag{
-    display:inline-block;font-size:9.5px;font-weight:700;padding:2px 7px;border-radius:8px;
-    background:rgba(167,139,250,.12);color:var(--purple);border:1px solid rgba(167,139,250,.2);
-    text-transform:uppercase;
-  }
+.empty{padding:40px 20px;text-align:center;color:var(--muted);font-size:13px;line-height:2}
+.spin{display:inline-block;width:13px;height:13px;border:2px solid rgba(255,255,255,.25);
+  border-top-color:#fff;border-radius:50%;animation:rot .7s linear infinite;vertical-align:-2px}
+.spin2{display:inline-block;animation:rot .8s linear infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
+.err-banner{background:rgba(255,90,106,.1);border:1px solid rgba(255,90,106,.22);color:var(--bad);
+  padding:11px 14px;border-radius:12px;margin-bottom:12px;font-size:12.5px;text-align:center;display:none}
+.ts{font-size:10.5px;color:#3d4f68;text-align:right;margin-top:8px}
+.plan-tag{display:inline-block;font-size:9px;font-weight:700;padding:1px 6px;border-radius:6px;
+  background:rgba(167,139,250,.12);color:var(--purple);border:1px solid rgba(167,139,250,.18);text-transform:uppercase}
+.blocked-tag{background:rgba(255,90,106,.12);color:var(--bad);border-color:rgba(255,90,106,.2)}
 </style>
 </head>
 <body>
 
 <div class="hero">
   <div class="hero-icon">🛡️</div>
-  <div class="hero-txt">
-    <h1>FileGuard Admin</h1>
-    <p>Owner Dashboard</p>
-  </div>
-  <button class="refresh-btn" onclick="load()" id="refreshBtn">
-    <span id="refreshIcon">↻</span> Refresh
-  </button>
+  <div class="hero-txt"><h1>FileGuard Admin</h1><p>Owner Dashboard</p></div>
+  <button class="refresh-btn" onclick="loadAll()"><span id="ri">↻</span> Refresh</button>
 </div>
 
 <div class="wrap">
   <div id="errBanner" class="err-banner"></div>
 
+  <!-- STATS -->
   <div class="stats">
     <div class="stat s1"><div class="stat-ico">👥</div><div class="stat-n" id="sTotal">—</div><div class="stat-l">Total Users</div></div>
     <div class="stat s2"><div class="stat-ico">🛡️</div><div class="stat-n" id="sRunning">—</div><div class="stat-l">Running Guards</div></div>
-    <div class="stat s3"><div class="stat-ico">✅</div><div class="stat-n" id="sActive">—</div><div class="stat-l">Active (DB)</div></div>
-    <div class="stat s4"><div class="stat-ico">⏳</div><div class="stat-n" id="sPending">—</div><div class="stat-l">Pending Logins</div></div>
+    <div class="stat s3"><div class="stat-ico">🚨</div><div class="stat-n" id="sToday">—</div><div class="stat-l">Threats Today</div></div>
+    <div class="stat s4"><div class="stat-ico">☠️</div><div class="stat-n" id="sTotal2">—</div><div class="stat-l">Total Blocked</div></div>
   </div>
 
-  <div class="tcard">
-    <div class="tcard-hdr">
-      <div class="tcard-hdr-title">
-        👥 Tenants
-        <span class="count-badge" id="countBadge">0</span>
+  <!-- TABS -->
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('tenants',this)">👥 Tenants</button>
+    <button class="tab" onclick="switchTab('logs',this)">📋 Logs</button>
+    <button class="tab" onclick="switchTab('broadcast',this)">📢 Broadcast</button>
+  </div>
+
+  <!-- TENANTS TAB -->
+  <div class="panel active" id="tab-tenants">
+    <div class="tcard">
+      <div class="tcard-hdr">
+        <div class="tcard-title">👥 Tenants <span class="badge-cnt" id="cntBadge">0</span></div>
+        <input class="search" id="search" placeholder="ស្វែងរក…" oninput="renderTenants()">
       </div>
-      <input class="search" id="search" placeholder="ស្វែងរក…" oninput="renderList()">
+      <div id="tenantList"><div class="empty"><span class="spin"></span><br>Loading…</div></div>
     </div>
-    <div id="list"><div class="empty"><span class="spin"></span><br>Loading…</div></div>
+  </div>
+
+  <!-- LOGS TAB -->
+  <div class="panel" id="tab-logs">
+    <div class="tcard">
+      <div class="tcard-hdr">
+        <div class="tcard-title">📋 Guard Logs <span class="badge-cnt" id="logsBadge">0</span></div>
+        <button class="tbtn stop" onclick="loadLogs()" style="font-size:11px">↻</button>
+      </div>
+      <div id="logList"><div class="empty"><span class="spin"></span><br>Loading…</div></div>
+    </div>
+    <div class="tcard" id="layerBreakdownCard" style="display:none">
+      <div class="tcard-hdr"><div class="tcard-title">📊 By Layer</div></div>
+      <div class="layer-breakdown" id="layerBreakdown"></div>
+    </div>
+  </div>
+
+  <!-- BROADCAST TAB -->
+  <div class="panel" id="tab-broadcast">
+    <div class="tcard">
+      <div class="tcard-hdr"><div class="tcard-title">📢 Broadcast Message</div></div>
+      <div class="bc-form">
+        <textarea id="bcMsg" placeholder="ដាក់ message ត្រូវ broadcast ទៅ tenant ទាំងអស់…&#10;Support HTML: &lt;b&gt;bold&lt;/b&gt; &lt;i&gt;italic&lt;/i&gt;"></textarea>
+        <button class="bc-btn" id="bcBtn" onclick="doBroadcast()">📢 Send to All Tenants</button>
+        <div class="bc-result" id="bcResult"></div>
+      </div>
+    </div>
   </div>
 
   <div class="ts" id="ts"></div>
 </div>
 
 <script>
-const tg = window.Telegram.WebApp;
-tg.ready(); tg.expand();
-try{ tg.setHeaderColor('#080c14'); tg.setBackgroundColor('#080c14'); }catch(e){}
-const initData = tg.initData || "";
-let tenants = [], loading = false;
+const tg=window.Telegram.WebApp;
+tg.ready();tg.expand();
+try{tg.setHeaderColor('#080c14');tg.setBackgroundColor('#080c14');}catch(e){}
+const initData=tg.initData||"";
+let tenants=[],loading=false;
 
-function showErr(msg){ const b=document.getElementById("errBanner"); b.textContent=msg; b.style.display=msg?"block":"none"; }
-
-function avatarLetter(t){
-  if(t.username) return t.username[0].toUpperCase();
-  if(t.phone) return t.phone.replace(/\D/g,"").slice(-2,-1)||"?";
-  return "?";
+function showErr(m){const b=document.getElementById("errBanner");b.textContent=m;b.style.display=m?"block":"none";}
+function switchTab(id,btn){
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  document.getElementById('tab-'+id).classList.add('active');
+  btn.classList.add('active');
+  if(id==='logs') loadLogs();
 }
 
-async function api(method, path, body){
+async function api(method,path,body){
   const opts={method,headers:{"Content-Type":"application/json"}};
   if(body) opts.body=JSON.stringify(Object.assign({init_data:initData},body));
   const url=method==="GET"?path+"?init_data="+encodeURIComponent(initData):path;
@@ -207,107 +236,168 @@ async function api(method, path, body){
   return r.json();
 }
 
-async function load(){
-  if(loading) return;
-  loading=true;
-  const btn=document.getElementById("refreshBtn");
-  const icon=document.getElementById("refreshIcon");
-  icon.className="spin-icon"; icon.textContent="↻";
+async function loadAll(){
+  if(loading)return; loading=true;
+  const ri=document.getElementById("ri"); ri.className="spin2"; ri.textContent="↻";
   showErr("");
   try{
-    const [st,tl]=await Promise.all([
+    const[st,tl,sc]=await Promise.all([
       api("GET","/api/admin/stats"),
       api("GET","/api/admin/tenants"),
+      api("GET","/api/admin/scan-stats"),
     ]);
-    document.getElementById("sTotal").textContent   = st.total_tenants;
-    document.getElementById("sRunning").textContent = st.running_guards;
-    document.getElementById("sActive").textContent  = st.active_tenants;
-    document.getElementById("sPending").textContent = st.pending_logins;
-    tenants = tl.tenants||[];
-    renderList();
+    document.getElementById("sTotal").textContent=st.total_tenants;
+    document.getElementById("sRunning").textContent=st.running_guards;
+    document.getElementById("sToday").textContent=sc.today||0;
+    document.getElementById("sTotal2").textContent=sc.total||0;
+    tenants=tl.tenants||[];
+    renderTenants();
     document.getElementById("ts").textContent="Updated: "+new Date().toLocaleTimeString();
-  }catch(e){
-    showErr("⚠️ "+e.message);
-    document.getElementById("list").innerHTML='<div class="empty">ទាញ data មិនបាន<br><small>'+e.message+'</small></div>';
-  }finally{
-    loading=false;
-    icon.className=""; icon.textContent="↻";
-  }
+  }catch(e){showErr("⚠️ "+e.message);}
+  finally{loading=false;ri.className="";ri.textContent="↻";}
 }
 
-function renderList(){
+function avatarLetter(t){if(t.username)return t.username[0].toUpperCase();if(t.phone)return t.phone.replace(/\D/g,"").slice(-2,-1)||"?";return "?";}
+function esc(s){const d=document.createElement("div");d.textContent=s;return d.innerHTML;}
+
+function renderTenants(){
   const q=(document.getElementById("search").value||"").toLowerCase();
-  const f=tenants.filter(t=>
-    (t.username||"").toLowerCase().includes(q)||
-    (t.phone||"").includes(q)||
-    String(t.user_id).includes(q)
-  );
-  document.getElementById("countBadge").textContent=f.length;
-  const list=document.getElementById("list");
-  if(!f.length){list.innerHTML='<div class="empty">គ្មាន tenant ត្រូវ filter</div>';return;}
-  list.innerHTML=f.map(t=>{
-    const running=t.running, active=t.active;
-    const avClass = running?"running":active?"idle":"off";
-    const letter  = avatarLetter(t);
-    const pill    = running
-      ? '<span class="pill on"><span class="dot2"></span>Running</span>'
-      : active
-        ? '<span class="pill idle"><span class="dot2"></span>Active</span>'
-        : '<span class="pill off"><span class="dot2"></span>Off</span>';
-    const actionBtn = !running
-      ? `<button class="tbtn start" onclick="adminStart(${t.user_id},this)">▶ Start</button>`
-      : `<button class="tbtn stop"  onclick="adminStop(${t.user_id},this)">⏹ Stop</button>`;
-    const name = t.username ? "@"+esc(t.username) : "<span style='color:var(--muted)'>(no username)</span>";
-    const planTag = `<span class="plan-tag">${esc(t.plan||"free")}</span>`;
-    return `
-    <div class="tenant" id="row-${t.user_id}">
-      <div class="av ${avClass}">${esc(letter)}</div>
+  const f=tenants.filter(t=>(t.username||"").toLowerCase().includes(q)||(t.phone||"").includes(q)||String(t.user_id).includes(q));
+  document.getElementById("cntBadge").textContent=f.length;
+  const el=document.getElementById("tenantList");
+  if(!f.length){el.innerHTML='<div class="empty">គ្មាន tenant</div>';return;}
+  el.innerHTML=f.map(t=>{
+    const run=t.running,blk=t.blocked,act=t.active;
+    const avC=blk?"blk":run?"run":act?"idle":"off";
+    const pill=blk?'<span class="pill off"><span class="dot2"></span>Blocked</span>':
+      run?'<span class="pill on"><span class="dot2"></span>Running</span>':
+      act?'<span class="pill idle"><span class="dot2"></span>Active</span>':
+      '<span class="pill off"><span class="dot2"></span>Off</span>';
+    const name=t.username?"@"+esc(t.username):"<span style='color:var(--muted)'>(no username)</span>";
+    const planTag=`<span class="plan-tag">${esc(t.plan||"free")}</span>`;
+    const blockedTag=blk?'<span class="plan-tag blocked-tag">BLOCKED</span>':'';
+    const startStop=!run?
+      `<button class="tbtn start" onclick="adminStart(${t.user_id},this)">▶</button>`:
+      `<button class="tbtn stop" onclick="adminStop(${t.user_id},this)">⏹</button>`;
+    const blockBtn=blk?
+      `<button class="tbtn unblock-btn" onclick="adminBlock(${t.user_id},this)" title="Unblock">✅</button>`:
+      `<button class="tbtn block-btn" onclick="adminBlock(${t.user_id},this)" title="Block">🚫</button>`;
+    const planSel=`<select class="plan-sel" onchange="adminPlan(${t.user_id},this.value)">
+      <option value="free"${t.plan==="free"?" selected":""}>Free</option>
+      <option value="pro"${t.plan==="pro"?" selected":""}>Pro</option>
+      <option value="unlimited"${t.plan==="unlimited"?" selected":""}>Unlimited</option>
+    </select>`;
+    return `<div class="tenant${blk?" blocked-row":""}" id="row-${t.user_id}">
+      <div class="av ${avC}">${esc(avatarLetter(t))}</div>
       <div class="tinfo">
         <div class="tname">${name}</div>
         <div class="tphone">${esc(t.phone||"—")}</div>
-        <div class="tmeta"><span>ID: ${t.user_id}</span>${planTag}</div>
+        <div class="tmeta">${planTag}${blockedTag}<span style="color:#3d4f68">ID:${t.user_id}</span></div>
       </div>
       ${pill}
       <div class="actions">
-        ${actionBtn}
-        <button class="tbtn del" onclick="adminDel(${t.user_id},this)" title="Delete tenant">🗑</button>
+        ${planSel}
+        ${startStop}
+        ${blockBtn}
+        <button class="tbtn kick-btn" onclick="adminKick(${t.user_id},this)" title="Force logout">👢</button>
+        <button class="tbtn del" onclick="adminDel(${t.user_id},this)" title="Delete">🗑</button>
       </div>
     </div>`;
   }).join("");
 }
 
-function esc(s){const d=document.createElement("div");d.textContent=s;return d.innerHTML;}
-
-async function adminStart(uid,btn){
-  btn.disabled=true;btn.innerHTML='<span class="spin"></span>';
-  try{await api("POST",`/api/admin/start/${uid}`,{});await load();}
-  catch(e){tg.showAlert("Error: "+e.message);btn.disabled=false;btn.innerHTML="▶ Start";}
-}
-async function adminStop(uid,btn){
-  btn.disabled=true;btn.innerHTML='<span class="spin"></span>';
-  try{await api("POST",`/api/admin/stop/${uid}`,{});await load();}
-  catch(e){tg.showAlert("Error: "+e.message);btn.disabled=false;btn.innerHTML="⏹ Stop";}
-}
+async function adminStart(uid,btn){btn.disabled=true;btn.innerHTML='<span class="spin"></span>';
+  try{await api("POST",`/api/admin/start/${uid}`,{});await loadAll();}
+  catch(e){tg.showAlert("Error: "+e.message);btn.disabled=false;btn.textContent="▶";}}
+async function adminStop(uid,btn){btn.disabled=true;btn.innerHTML='<span class="spin"></span>';
+  try{await api("POST",`/api/admin/stop/${uid}`,{});await loadAll();}
+  catch(e){tg.showAlert("Error: "+e.message);btn.disabled=false;btn.textContent="⏹";}}
+async function adminBlock(uid,btn){btn.disabled=true;
+  try{const r=await api("POST",`/api/admin/block/${uid}`,{});
+    tg.showAlert(r.blocked?"User ត្រូវ block ហើយ — guard ឈប់":"User unblock ហើយ");
+    await loadAll();}
+  catch(e){tg.showAlert("Error: "+e.message);}finally{btn.disabled=false;}}
+async function adminPlan(uid,plan){
+  try{await api("POST",`/api/admin/plan/${uid}`,{plan});}
+  catch(e){tg.showAlert("Error: "+e.message);}}
+async function adminKick(uid,btn){
+  tg.showConfirm(`Force logout tenant ${uid}?\nSession Telegram នឹងត្រូវ terminate ។`,async ok=>{
+    if(!ok)return; btn.disabled=true;
+    try{await api("POST",`/api/admin/kick/${uid}`,{});tg.showAlert("Kicked ✓");await loadAll();}
+    catch(e){tg.showAlert("Error: "+e.message);}finally{btn.disabled=false;}});}
 async function adminDel(uid,btn){
-  tg.showConfirm(`លុប tenant ${uid}?\nGuard នឹងឈប់ ហើយ session ត្រូវដកចេញ។`,async ok=>{
-    if(!ok)return;
-    btn.disabled=true;btn.textContent="…";
-    try{
-      await api("DELETE",`/api/admin/tenant/${uid}?init_data=${encodeURIComponent(initData)}`);
-      tenants=tenants.filter(t=>t.user_id!==uid);
-      renderList();load();
-    }catch(e){tg.showAlert("Error: "+e.message);btn.disabled=false;btn.textContent="🗑";}
-  });
+  tg.showConfirm(`លុប tenant ${uid}?\nData ទាំងអស់ + session នឹងដកចេញ។`,async ok=>{
+    if(!ok)return; btn.disabled=true;btn.textContent="…";
+    try{await api("DELETE",`/api/admin/tenant/${uid}?init_data=${encodeURIComponent(initData)}`);
+      tenants=tenants.filter(t=>t.user_id!==uid);renderTenants();loadAll();}
+    catch(e){tg.showAlert("Error: "+e.message);btn.disabled=false;btn.textContent="🗑";}});}
+
+function layerClass(l){
+  if(!l)return "lt-other";
+  if(l.includes("rule"))return "lt-rules";
+  if(l.includes("archive"))return "lt-archive";
+  if(l.includes("yara"))return "lt-yara";
+  if(l.includes("content"))return "lt-content";
+  if(l.includes("clam"))return "lt-clamav";
+  return "lt-guard";
+}
+
+async function loadLogs(){
+  const el=document.getElementById("logList");
+  el.innerHTML='<div class="empty"><span class="spin"></span><br>Loading…</div>';
+  try{
+    const[r,sc]=await Promise.all([api("GET","/api/admin/logs?limit=100"),api("GET","/api/admin/scan-stats")]);
+    const logs=r.logs||[];
+    document.getElementById("logsBadge").textContent=logs.length;
+    if(!logs.length){el.innerHTML='<div class="empty">គ្មាន log នៅឡើយ</div>';return;}
+    el.innerHTML=logs.map(l=>{
+      const d=new Date(l.ts*1000);
+      const time=d.toLocaleString("km-KH",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
+      return `<div class="log-row">
+        <div class="log-name">${esc(l.filename||"(unknown)")}</div>
+        <div class="log-reason">${esc(l.reason||"")}</div>
+        <div class="log-meta">
+          <span class="layer-tag ${layerClass(l.layer)}">${esc(l.layer||"?")}</span>
+          <span>UID: ${l.user_id}</span>
+          <span>${time}</span>
+        </div>
+      </div>`;
+    }).join("");
+    // layer breakdown
+    const bl=sc.by_layer||{};
+    const keys=Object.keys(bl);
+    if(keys.length){
+      document.getElementById("layerBreakdownCard").style.display="";
+      document.getElementById("layerBreakdown").innerHTML=keys.map(k=>
+        `<div class="lbr-item"><span class="layer-tag ${layerClass(k)}">${esc(k)}</span>
+         <span class="lbr-n">${bl[k]}</span></div>`).join("");
+    }
+  }catch(e){el.innerHTML='<div class="empty">⚠️ '+esc(e.message)+'</div>';}
+}
+
+async function doBroadcast(){
+  const msg=document.getElementById("bcMsg").value.trim();
+  if(!msg){tg.showAlert("ដាក់ message មុន!");return;}
+  const btn=document.getElementById("bcBtn");
+  btn.disabled=true;btn.textContent="📤 Sending…";
+  document.getElementById("bcResult").textContent="";
+  try{
+    const r=await api("POST","/api/admin/broadcast",{message:msg});
+    document.getElementById("bcResult").textContent=`✅ Sent: ${r.sent} | Failed: ${r.failed}`;
+    document.getElementById("bcMsg").value="";
+  }catch(e){document.getElementById("bcResult").textContent="❌ "+e.message;
+    document.getElementById("bcResult").style.color="var(--bad)";}
+  finally{btn.disabled=false;btn.textContent="📢 Send to All Tenants";}
 }
 
 if(!initData){
-  document.body.innerHTML='<div style="text-align:center;padding:80px 24px;color:#7a8ba6;font-size:14px;line-height:2.2">'
+  document.body.innerHTML='<div style="text-align:center;padding:80px 20px;color:#7a8ba6;font-size:14px;line-height:2.5">'
     +'🛡️<br><b style="color:#eef3fa;font-size:17px">FileGuard Admin</b><br>'
-    +'Admin dashboard ត្រូវបើកពី<br><b>Telegram</b> ជា Mini App<br>'
+    +'Admin dashboard ត្រូវបើកពី<b> Telegram</b> ជា Mini App<br>'
     +'<small>Owner account ប៉ុណ្ណោះ access បាន</small></div>';
 }else{
-  load();
-  setInterval(load,30000);
+  loadAll();
+  setInterval(loadAll,30000);
 }
 </script>
 </body>

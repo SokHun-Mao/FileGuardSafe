@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import httpx
 import logging
 import os
 import time
@@ -129,6 +130,14 @@ class SignInReq(AuthReq):
     phone: str
     code: str
     password: str | None = None
+
+
+class PlanReq(AuthReq):
+    plan: str
+
+
+class BroadcastReq(AuthReq):
+    message: str
 
 
 # Abandoned logins (send_code with no sign_in) must not keep a client open
@@ -396,6 +405,84 @@ async def admin_delete_tenant(uid: int, init_data: str):
     await manager.stop(uid)
     storage.delete_tenant(uid)
     return {"ok": True}
+
+
+@app.post("/api/admin/plan/{uid}")
+async def admin_set_plan(uid: int, req: PlanReq):
+    user = verify_init_data(req.init_data)
+    _require_owner(user)
+    allowed = {"free", "pro", "unlimited"}
+    if req.plan not in allowed:
+        raise HTTPException(400, f"plan must be one of {allowed}")
+    storage.set_plan(uid, req.plan)
+    return {"ok": True}
+
+
+@app.post("/api/admin/block/{uid}")
+async def admin_block_tenant(uid: int, req: AuthReq):
+    user = verify_init_data(req.init_data)
+    _require_owner(user)
+    t = storage.get_tenant(uid)
+    if not t:
+        raise HTTPException(404, "tenant not found")
+    new_blocked = not t.get("blocked", False)
+    storage.set_blocked(uid, new_blocked)
+    if new_blocked:
+        await manager.stop(uid)
+    return {"ok": True, "blocked": new_blocked}
+
+
+@app.post("/api/admin/broadcast")
+async def admin_broadcast(req: BroadcastReq):
+    user = verify_init_data(req.init_data)
+    _require_owner(user)
+    if not BOT_TOKEN:
+        raise HTTPException(500, "BOT_TOKEN not set")
+    tenants = storage.all_tenants()
+    sent = failed = 0
+    async with httpx.AsyncClient(timeout=10) as c:
+        for t in tenants:
+            try:
+                r = await c.post(
+                    f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                    json={"chat_id": t["user_id"], "text": req.message, "parse_mode": "HTML"},
+                )
+                if r.status_code == 200:
+                    sent += 1
+                else:
+                    failed += 1
+            except Exception:
+                failed += 1
+    return {"ok": True, "sent": sent, "failed": failed}
+
+
+@app.post("/api/admin/kick/{uid}")
+async def admin_kick(uid: int, req: AuthReq):
+    user = verify_init_data(req.init_data)
+    _require_owner(user)
+    c = manager._clients.get(uid)
+    if c:
+        try:
+            await c.log_out()
+        except Exception:
+            pass
+    await manager.stop(uid)
+    storage.set_active(uid, False)
+    return {"ok": True}
+
+
+@app.get("/api/admin/scan-stats")
+async def admin_scan_stats(init_data: str):
+    user = verify_init_data(init_data)
+    _require_owner(user)
+    return storage.get_scan_stats()
+
+
+@app.get("/api/admin/logs")
+async def admin_logs(init_data: str, uid: int | None = None, limit: int = 50):
+    user = verify_init_data(init_data)
+    _require_owner(user)
+    return {"logs": storage.get_scan_events(uid, min(limit, 200))}
 
 
 @app.get("/")
