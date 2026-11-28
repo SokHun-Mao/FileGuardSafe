@@ -298,6 +298,15 @@ async def status(init_data: str):
     }
 
 
+@app.post("/api/delete_account")
+async def delete_account(req: AuthReq):
+    user = verify_init_data(req.init_data)
+    uid = int(user["id"])
+    await manager.stop(uid)
+    storage.delete_tenant(uid)
+    return {"ok": True}
+
+
 @app.post("/api/stop")
 async def stop(req: AuthReq):
     user = verify_init_data(req.init_data)

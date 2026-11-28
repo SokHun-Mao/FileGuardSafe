@@ -105,6 +105,7 @@
     <div class="status-sub" id="statusSub"></div>
     <button id="startBtn" class="hidden">▶ បើកការពារ</button>
     <button id="stopBtn" class="stop hidden">⏹ បិទការពារ</button>
+    <button id="logoutBtn" class="ghost" style="margin-top:8px;font-size:13px;padding:10px">🔄 Login ថ្មី / ប្ដូរ account</button>
   </div>
 
   <!-- ONBOARD (shown by default; hidden once registered) -->
@@ -224,7 +225,10 @@ $("#signBtn").onclick = async ()=>{
 $("#backBtn").onclick = ()=>{ $("#step2").classList.add("hidden"); $("#step1").classList.remove("hidden");
   $("#pwRow").classList.add("hidden"); $("#pass").value=""; $("#code").value=""; $("#err").textContent=""; };
 $("#startBtn").onclick = async ()=>{ busy($("#startBtn"),true);
-  try{ await api("/api/start"); }
+  try{
+    const r = await api("/api/start");
+    if(!r.ok) tg.showAlert("⚠️ ចាប់ផ្ដើមមិនបាន — session ផុតកំណត់។ សូម logout ហើយ login ថ្មី។");
+  }
   catch(e){ try{ tg.showAlert(e.message||"មានបញ្ហា — សូមព្យាយាមម្ដងទៀត"); }catch(_){ } }
   await refresh(); busy($("#startBtn"),false); };
 $("#stopBtn").onclick = ()=>{ tg.showConfirm("បិទការពារ account នេះ?", async ok=>{ if(!ok) return;
@@ -232,6 +236,15 @@ $("#stopBtn").onclick = ()=>{ tg.showConfirm("បិទការពារ accoun
   try{ await api("/api/stop"); }
   catch(e){ try{ tg.showAlert(e.message||"មានបញ្ហា"); }catch(_){ } }
   await refresh(); busy($("#stopBtn"),false); }); };
+
+$("#logoutBtn").onclick = ()=>{ tg.showConfirm("Login ថ្មី? Guard នឹងឈប់ ហើយ account នឹង unlink ពី FileGuard។", async ok=>{
+  if(!ok) return;
+  busy($("#logoutBtn"),true,"កំពុង logout…");
+  try{ await api("/api/stop"); }catch(_){}
+  try{ await api("/api/delete_account"); }catch(_){}
+  showStatus(false,false);
+  busy($("#logoutBtn"),false);
+}); };
 
 if(!initData){
   // Opened outside Telegram (or launched without signed data) — every API call
