@@ -1,0 +1,295 @@
+"""Telegram USERBOT — personal DM protection.
+
+Runs on YOUR OWN Telegram account and auto-deletes dangerous files
+(executables, scripts, malware) that arrive in your private chats — even
+when a hacked friend's account is used to send them.
+
+Security principle: the SENDER IS NOT TRUSTED. A compromised account looks
+exactly like your real friend, so every incoming file is inspected the same
+way regardless of who sent it.
+
+Setup:
+  1. Get API_ID / API_HASH from https://my.telegram.org
+  2. cp .env.userbot.example .env.userbot   (and fill it in)
+  3. pip install -r requirements.txt
+  4. python userbot.py   (first run asks for the login code Telegram sends you)
+
+WARNING: automating your own account carries a risk of Telegram limiting it.
+Use responsibly, on your own account only. Do not spam or auto-message others.
+"""
+
+from __future__ import annotations
+
+import logging
+import asyncio
+import os
+
+from dotenv import load_dotenv
+from telethon import TelegramClient, events
+from telethon.sessions import StringSession
+from telethon.tl.types import (
+    DocumentAttributeFilename,
+    User,
+)
+
+import links
+import rules
+import scanner
+
+load_dotenv(".env.userbot")
+load_dotenv()  # fall back to .env if present
+
+logging.basicConfig(
+    format="%(asctime)s | %(levelname)s | %(message)s",
+    level=logging.INFO,
+)
+logging.getLogger("telethon").setLevel(logging.WARNING)
+log = logging.getLogger("userbot")
+
+API_ID = int(os.getenv("API_ID", "0") or "0")
+API_HASH = os.getenv("API_HASH", "").strip()
+PHONE = os.getenv("PHONE", "").strip()
+ON_DETECT = os.getenv("ON_DETECT", "delete_warn").strip().lower()
+WATCH_GROUPS = os.getenv("WATCH_GROUPS", "true").strip().lower() in {"1", "true", "yes"}
+KEEP_ARCHIVES = os.getenv("KEEP_ARCHIVES", "true").strip().lower() in {"1", "true", "yes"}
+GROUP_NO_ADMIN_ACTION = os.getenv("GROUP_NO_ADMIN_ACTION", "both").strip().lower()
+
+if GROUP_NO_ADMIN_ACTION not in {"warn", "notify", "both", "none"}:
+    GROUP_NO_ADMIN_ACTION = "both"
+
+CHECK_LINKS = os.getenv("CHECK_LINKS", "true").strip().lower() in {"1", "true", "yes"}
+SCAN_CFG = scanner.ScanConfig.from_env()
+
+# Zero Trust: we never trust the sender's identity. Every file is inspected the
+# same way, because any account (even a teacher's or friend's) can be hacked.
+
+VALID = {"delete", "delete_warn", "delete_block"}
+if ON_DETECT not in VALID:
+    log.warning("ON_DETECT=%r invalid, using 'delete_warn'", ON_DETECT)
+    ON_DETECT = "delete_warn"
+
+SESSION_NAME = "guard_userbot"
+# On a server (e.g. Render) there is no terminal to type the login code, so we
+# use a pre-generated session string from the SESSION_STRING env var instead of
+# the local .session file. Generate it once locally with: python gen_session.py
+SESSION_STRING = os.getenv("SESSION_STRING", "").strip()
+
+
+def _build_session():
+    return StringSession(SESSION_STRING) if SESSION_STRING else SESSION_NAME
+
+
+def _start_health_server() -> None:
+    """Tiny HTTP server so Render's Web Service has a port to bind / health-check.
+    Only starts when PORT is set (Render sets it automatically)."""
+    port = os.getenv("PORT")
+    if not port:
+        return
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class _H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            self.wfile.write(b"Guard userbot is running.")
+
+        def log_message(self, *args):  # silence access logs
+            pass
+
+    try:
+        srv = HTTPServer(("0.0.0.0", int(port)), _H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        log.info("Health server listening on port %s", port)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Health server could not start: %s", e)
+
+
+def _filename_from_message(message) -> str | None:
+    """Pull a filename from a Telethon message's document, if any."""
+    if message.file and message.file.name:
+        return message.file.name
+    doc = getattr(message, "document", None)
+    if doc is not None:
+        for attr in getattr(doc, "attributes", []) or []:
+            if isinstance(attr, DocumentAttributeFilename):
+                return attr.file_name
+    return None
+
+
+def _mime_from_message(message) -> str | None:
+    if message.file and message.file.mime_type:
+        return message.file.mime_type
+    doc = getattr(message, "document", None)
+    return getattr(doc, "mime_type", None) if doc else None
+
+
+async def _group_fallback(client, event, safe_name, reason, sender_desc) -> None:
+    """When you cannot delete in a group (not an admin), warn instead."""
+    if GROUP_NO_ADMIN_ACTION in {"warn", "both"}:
+        try:
+            await event.reply(
+                "⚠️ <b>DANGEROUS FILE — do NOT open or download it.</b>\n"
+                f"File: <code>{safe_name}</code>\n"
+                f"Reason: {reason}\n"
+                "The sender's account may be hacked. Admins, please remove it.",
+                parse_mode="html",
+            )
+        except Exception as e:
+            log.warning("Could not post group warning: %s", e)
+
+    if GROUP_NO_ADMIN_ACTION in {"notify", "both"}:
+        try:
+            title = getattr(event.chat, "title", None) or str(event.chat_id)
+            await client.send_message(
+                "me",  # your own Saved Messages
+                f"🔔 Dangerous file detected in group: {title}\n"
+                f"File: {safe_name}\nReason: {reason}\nFrom: {sender_desc}\n"
+                "You are not an admin there, so it was not deleted automatically.",
+            )
+        except Exception as e:
+            log.warning("Could not alert Saved Messages: %s", e)
+
+
+async def _handle(client: TelegramClient, event) -> None:
+    message = event.message
+    if message is None:
+        return
+
+    reason = ""
+    detail = ""
+    safe_name = "(message)"
+    what = "file"
+
+    # Identify the sender for logging only — the decision never depends on it.
+    try:
+        sender = await event.get_sender()
+    except Exception:
+        sender = None
+    sender_desc = "unknown"
+    if isinstance(sender, User):
+        uname = f"@{sender.username}" if sender.username else ""
+        name = " ".join(filter(None, [sender.first_name, sender.last_name])) or "?"
+        sender_desc = f"{name} {uname} (id={sender.id})".strip()
+
+    if message.file:
+        # ---- File path: run the full multi-layer scanner ----
+        # Zero Trust: identity is ignored; every file is scanned the same way.
+        filename = _filename_from_message(message)
+        mime = _mime_from_message(message)
+        safe_name = filename or "(no name)"
+        size = getattr(message.file, "size", 0) or 0
+
+        async def _loader():
+            return await client.download_media(message, file=bytes)
+
+        verdict = await scanner.scan_file(filename, mime, size, _loader, SCAN_CFG)
+        if not verdict.block:
+            return
+        reason, detail, what = verdict.reason, verdict.detail, f"file ({verdict.layer})"
+
+    elif CHECK_LINKS and message.message:
+        # ---- Text path: scan for phishing / malicious links ----
+        block, link_reason, _ = links.scan_text(message.message)
+        if not block:
+            return
+        reason, safe_name, what = link_reason, "(link in message)", "link"
+
+    else:
+        return
+
+    # 1) Delete the message (revoke=True = remove for both sides when allowed).
+    #    - Private DM: always works, removed for both you and the sender.
+    #    - Group (you are admin): removed for everyone.
+    #    - Group (you are NOT admin): Telegram refuses — we fall back to
+    #      warning the group / alerting yourself (see _group_fallback).
+    deleted = False
+    try:
+        await client.delete_messages(event.chat_id, [message.id], revoke=True)
+        deleted = True
+    except Exception as e:
+        if event.is_private:
+            log.error("Delete failed in DM: %s", e)
+        else:
+            log.warning(
+                "Not admin in this group — cannot delete others' files "
+                "(Telegram rule). Falling back to warn/alert. (%s)", e
+            )
+            await _group_fallback(client, event, safe_name, reason, sender_desc)
+
+    # 2) Warn / block.
+    note = ""
+    if deleted and ON_DETECT == "delete_warn" and event.is_private:
+        try:
+            await client.send_message(
+                event.chat_id,
+                f"🛡️ A dangerous {what} was auto-removed by your guard.\n"
+                f"Detail: {safe_name}\nReason: {reason}\n"
+                f"Do NOT re-download/click it — this account may be compromised.",
+            )
+        except Exception as e:
+            log.warning("Could not send warning: %s", e)
+
+    if deleted and ON_DETECT == "delete_block" and isinstance(sender, User):
+        try:
+            from telethon.tl.functions.contacts import BlockRequest
+
+            await client(BlockRequest(id=sender.id))
+            note = " | sender BLOCKED"
+        except Exception as e:
+            log.warning("Block failed: %s", e)
+
+    log.warning(
+        "🛡️ BLOCKED %s=%r reason=%r from=[%s] chat=%s deleted=%s%s%s",
+        what, safe_name, reason, sender_desc, event.chat_id, deleted, note,
+        (f" | {detail}" if detail else ""),
+    )
+
+
+async def _amain() -> None:
+    # Build the client INSIDE a running event loop (required on Python 3.14,
+    # which no longer auto-creates a loop for the main thread).
+    client = TelegramClient(_build_session(), API_ID, API_HASH)
+
+    @client.on(events.NewMessage(incoming=True))
+    async def on_new_message(event):
+        # Private chats always; groups only if WATCH_GROUPS is on.
+        if event.is_private or (WATCH_GROUPS and not event.is_private):
+            await _handle(client, event)
+
+    log.info(
+        "Userbot starting (action=%s, watch_groups=%s, keep_archives=%s)...",
+        ON_DETECT, WATCH_GROUPS, KEEP_ARCHIVES,
+    )
+    log.info("Protecting your personal chats. Press Ctrl+C to stop.")
+
+    # On a server we must already have a valid SESSION_STRING; there is no
+    # terminal to type a login code into.
+    if os.getenv("PORT") and not SESSION_STRING:
+        raise SystemExit(
+            "Running on a server but SESSION_STRING is empty. Generate it "
+            "locally with 'python gen_session.py' and set it as an env var."
+        )
+
+    await client.start(phone=PHONE or None)
+    me = await client.get_me()
+    log.info("Logged in as %s (id=%s)", getattr(me, "first_name", "?"), getattr(me, "id", "?"))
+    await client.run_until_disconnected()
+
+
+def main() -> None:
+    if not API_ID or not API_HASH:
+        raise SystemExit(
+            "API_ID / API_HASH not set. Copy .env.userbot.example to "
+            ".env.userbot and fill them in (get them at https://my.telegram.org)."
+        )
+    _start_health_server()
+    try:
+        asyncio.run(_amain())
+    except KeyboardInterrupt:
+        log.info("Stopped by user (Ctrl+C).")
+
+
+if __name__ == "__main__":
+    main()

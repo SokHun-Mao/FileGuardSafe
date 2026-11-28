@@ -1,0 +1,52 @@
+# Render deployment for the Telegram Guard userbot.
+#
+# This uses a Web Service (works on Render's free plan). The userbot runs the
+# Telegram client AND a tiny HTTP server so Render has a port to health-check.
+#
+# For rock-solid 24/7 with no sleeping, change `type: web` + `plan: free`
+# to `type: worker` + `plan: starter` (a paid Background Worker, ~$7/mo) and
+# remove `healthCheckPath`. The code works unchanged either way.
+
+services:
+  - type: web
+    name: telegram-fileguard
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: pip install -r requirements.txt
+    startCommand: python userbot.py
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      # --- secrets: set these in the Render dashboard (sync: false) ---
+      - key: API_ID
+        sync: false
+      - key: API_HASH
+        sync: false
+      - key: SESSION_STRING
+        sync: false
+      - key: PHONE
+        sync: false
+      - key: VT_API_KEY
+        sync: false
+      # --- behaviour (safe to keep here) ---
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: ON_DETECT
+        value: delete_warn
+      - key: WATCH_GROUPS
+        value: "true"
+      - key: GROUP_NO_ADMIN_ACTION
+        value: both
+      - key: CHECK_LINKS
+        value: "true"
+      - key: ARCHIVE_SCAN
+        value: "true"
+      - key: KEEP_ARCHIVES
+        value: "true"
+      - key: VT_SCAN
+        value: "false"
+      - key: VT_MAX_MB
+        value: "32"
+      - key: VT_UPLOAD_UNKNOWN
+        value: "false"

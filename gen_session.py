@@ -1,0 +1,48 @@
+"""Generate a Telethon SESSION_STRING (run this ONCE on your own PC).
+
+It logs you in interactively (phone -> code -> optional 2FA password) and prints
+a session string. Copy that string into the SESSION_STRING environment variable
+on Render so the server can run without an interactive login.
+
+Run:  python gen_session.py
+
+SECURITY: the printed string is as powerful as your account login. Never paste
+it into a chat, a public repo, or anywhere untrusted — only into Render's
+private "Environment" settings.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+
+from dotenv import load_dotenv
+from telethon import TelegramClient
+from telethon.sessions import StringSession
+
+load_dotenv(".env.userbot")
+load_dotenv()
+
+API_ID = int(os.getenv("API_ID", "0") or "0")
+API_HASH = os.getenv("API_HASH", "").strip()
+PHONE = os.getenv("PHONE", "").strip()
+
+
+async def main() -> None:
+    if not API_ID or not API_HASH:
+        raise SystemExit("Set API_ID and API_HASH in .env.userbot first.")
+
+    async with TelegramClient(StringSession(), API_ID, API_HASH) as client:
+        await client.start(phone=PHONE or None)
+        me = await client.get_me()
+        string = client.session.save()
+        print("\n" + "=" * 60)
+        print(f"Logged in as: {me.first_name} (id={me.id})")
+        print("=" * 60)
+        print("\nYour SESSION_STRING (keep it SECRET — do not share):\n")
+        print(string)
+        print("\nCopy it into Render -> Environment -> SESSION_STRING\n")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
