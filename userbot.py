@@ -92,8 +92,15 @@ def _start_health_server() -> None:
         def do_GET(self):
             self.send_response(200)
             self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", "25")
             self.end_headers()
             self.wfile.write(b"Guard userbot is running.")
+
+        def do_HEAD(self):
+            # UptimeRobot uses HEAD by default — answer it with 200.
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
 
         def log_message(self, *args):  # silence access logs
             pass
