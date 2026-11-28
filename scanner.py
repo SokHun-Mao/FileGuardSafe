@@ -27,6 +27,8 @@ class ScanConfig:
     archive_scan: bool = True
     archive_max_mb: float = 50.0   # never pull a bigger archive into memory
     block_encrypted: bool = True   # block password-protected archives
+    doc_scan: bool = True          # PDF/Office structural heuristics
+    doc_max_mb: float = 20.0
     vt_enabled: bool = False
     vt_api_key: str = ""
     vt_max_mb: float = 32.0
@@ -43,6 +45,8 @@ class ScanConfig:
             archive_scan=flag("ARCHIVE_SCAN", "true"),
             archive_max_mb=float(os.getenv("ARCHIVE_MAX_MB", "50") or "50"),
             block_encrypted=flag("BLOCK_ENCRYPTED_ARCHIVES", "true"),
+            doc_scan=flag("DOC_SCAN", "true"),
+            doc_max_mb=float(os.getenv("DOC_MAX_MB", "20") or "20"),
             vt_enabled=flag("VT_SCAN", "false") and bool(api),
             vt_api_key=api,
             vt_max_mb=float(os.getenv("VT_MAX_MB", "32") or "32"),
@@ -61,6 +65,16 @@ class Verdict:
 # data_loader: async callable that downloads the file bytes on demand,
 # returning bytes or None (too big / failed). Called at most once.
 DataLoader = Callable[[], Awaitable[Optional[bytes]]]
+
+_DOC_EXTS = {
+    ".pdf", ".docx", ".xlsx", ".pptx", ".docm", ".xlsm", ".pptm",
+    ".doc", ".xls", ".ppt", ".ppsx", ".dotx", ".rtf",
+}
+
+
+def _is_document(filename: Optional[str]) -> bool:
+    name = (filename or "").lower()
+    return any(name.endswith(e) for e in _DOC_EXTS)
 
 
 async def scan_file(
@@ -92,12 +106,18 @@ async def scan_file(
     # 512MB host). A size of 0 means "unknown" — treat as too big to be safe.
     archive_cap = cfg.archive_max_mb * 1024 * 1024
     vt_cap = cfg.vt_max_mb * 1024 * 1024
+    doc_cap = cfg.doc_max_mb * 1024 * 1024
     want_archive = (
         is_archive and cfg.archive_scan and not skip_name_rules
         and 0 < size_bytes <= archive_cap
     )
+    is_doc = _is_document(filename)
+    want_doc = (
+        cfg.doc_scan and is_doc and not skip_name_rules
+        and 0 < size_bytes <= doc_cap
+    )
     want_vt = cfg.vt_enabled and 0 < size_bytes <= vt_cap
-    need_bytes = want_archive or want_vt
+    need_bytes = want_archive or want_vt or want_doc
 
     if is_archive and cfg.archive_scan and not skip_name_rules and not want_archive:
         log.info("archive too large / unknown size (%s bytes) — skipping deep scan", size_bytes)
@@ -137,6 +157,13 @@ async def scan_file(
         # If we can't look inside (rar/7z) and policy says don't keep archives:
         if not cfg.keep_archives and "cannot inspect" in a_reason:
             return Verdict(True, f"un-inspectable archive — {a_reason}", layer="archive")
+
+    # ---- Layer 2.5: document heuristics (malicious PDF / Office macros) ----
+    if want_doc and data is not None:
+        import docscan
+        d_block, d_reason = docscan.scan_document(filename, data)
+        if d_block:
+            return Verdict(True, d_reason, layer="document")
 
     # ---- Layer 3: VirusTotal content scan ----
     if want_vt and data is not None:

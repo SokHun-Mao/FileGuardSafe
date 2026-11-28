@@ -1,0 +1,88 @@
+"""Document heuristics — catch malicious PDFs and Office files by STRUCTURE,
+not by signature. This flags unknown / zero-day document malware that
+VirusTotal may not know yet.
+
+scan_document(filename, data) -> (block, reason)
+
+Heuristics (low false-positive by design):
+  PDF    : /Launch (runs a program), or JavaScript that auto-runs on open,
+           or an embedded file combined with JavaScript.
+  Office : a VBA macro project inside a .docx/.xlsx/.pptx (which normally have
+           NO macros — the macro-enabled .docm/.xlsm are already blocked by
+           extension), or a macro stream inside an old OLE .doc/.xls.
+"""
+
+from __future__ import annotations
+
+import io
+import logging
+import zipfile
+
+log = logging.getLogger("docscan")
+
+PDF_MAGIC = b"%PDF"
+OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # old .doc/.xls/.ppt
+PDF_SCAN_LIMIT = 8 * 1024 * 1024  # scan up to 8 MB of a PDF
+
+
+def _scan_pdf(data: bytes) -> tuple[bool, str]:
+    sample = data[:PDF_SCAN_LIMIT]
+    has_js = (b"/JavaScript" in sample) or (b"/JS" in sample)
+    auto_run = (b"/OpenAction" in sample) or (b"/AA" in sample)
+    has_launch = b"/Launch" in sample
+    has_embed = b"/EmbeddedFile" in sample
+
+    if has_launch:
+        return True, "PDF ដែលបើកកម្មវិធីខាងក្រៅ (/Launch) — គ្រោះថ្នាក់"
+    if has_js and auto_run:
+        return True, "PDF ដែល run JavaScript ស្វ័យប្រវត្តិ (/OpenAction) — គ្រោះថ្នាក់"
+    if has_embed and has_js:
+        return True, "PDF មាន embedded file + JavaScript — គ្រោះថ្នាក់"
+    return False, "pdf looks clean"
+
+
+def _scan_office_zip(data: bytes) -> tuple[bool, str]:
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            names = [n.lower() for n in zf.namelist()]
+    except Exception:  # noqa: BLE001
+        return False, "not a valid office file"
+    for n in names:
+        base = n.rsplit("/", 1)[-1]
+        if base == "vbaproject.bin" or base.startswith("vbaproject"):
+            return True, "Office document មាន macro (VBA) លាក់ — គ្រោះថ្នាក់"
+        if n.startswith("xl/macrosheets/") or "vbadata" in base:
+            return True, "Office spreadsheet មាន macro — គ្រោះថ្នាក់"
+    # DDE / external-link auto-exec is rarer; leave to VirusTotal.
+    return False, "office looks clean"
+
+
+def _scan_ole(data: bytes) -> tuple[bool, str]:
+    # Old binary Office (.doc/.xls/.ppt). Detect a VBA macro project stream.
+    sample = data[:8 * 1024 * 1024]
+    if (b"_VBA_PROJECT" in sample or b"VBA\x00" in sample
+            or b"\x00M\x00a\x00c\x00r\x00o\x00s\x00" in sample):
+        return True, "ឯកសារ Office ចាស់មាន macro (VBA) — គ្រោះថ្នាក់"
+    return False, "ole looks clean"
+
+
+def scan_document(filename: str | None, data: bytes) -> tuple[bool, str]:
+    if not data:
+        return False, "no data"
+    head = data[:8]
+
+    # PDF (by magic or extension), even if renamed.
+    if head.startswith(PDF_MAGIC) or (filename or "").lower().endswith(".pdf"):
+        return _scan_pdf(data)
+
+    # Modern Office (zip-based): .docx .xlsx .pptx and friends.
+    if head[:2] == b"PK" and (filename or "").lower().endswith(
+        (".docx", ".xlsx", ".pptx", ".docm", ".xlsm", ".pptm", ".ppsx", ".dotx")
+    ):
+        return _scan_office_zip(data)
+
+    # Old OLE Office.
+    if head == OLE_MAGIC:
+        return _scan_ole(data)
+
+    return False, "not a scannable document"
