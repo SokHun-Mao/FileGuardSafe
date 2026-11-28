@@ -1,0 +1,193 @@
+"""Managed platform backend + Telegram Mini App API.
+
+Run from the repo root:
+    uvicorn webapp.app:app --host 0.0.0.0 --port 8000
+
+Flow (all inside Telegram):
+  1. Customer opens the Mini App (we trust Telegram's signed initData).
+  2. /api/send_code {phone}  -> Telegram sends them a login code.
+  3. /api/sign_in {phone, code, password?} -> we create their session,
+     store it ENCRYPTED, and start their guard on our server.
+  4. /api/status -> show protection on/off.
+
+One seller API_ID/API_HASH hosts many customer accounts. BOT_TOKEN is the bot
+the Mini App is attached to (used only to verify initData).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import logging
+import os
+from urllib.parse import parse_qsl
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from telethon import TelegramClient
+from telethon.errors import SessionPasswordNeededError
+from telethon.sessions import StringSession
+
+from . import storage
+from .guard_runtime import TenantManager, API_ID, API_HASH
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
+log = logging.getLogger("webapp")
+
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+app = FastAPI(title="FileGuard Platform")
+manager = TenantManager()
+_pending: dict[int, dict] = {}  # user_id -> {client, phone, phone_code_hash}
+
+
+# --------------------------------------------------------------------------
+# Telegram Mini App auth
+# --------------------------------------------------------------------------
+def verify_init_data(init_data: str) -> dict:
+    """Validate Telegram WebApp initData; returns the user dict or raises 401."""
+    if not BOT_TOKEN:
+        raise HTTPException(500, "BOT_TOKEN not configured")
+    try:
+        pairs = dict(parse_qsl(init_data, strict_parsing=True))
+    except Exception:
+        raise HTTPException(401, "bad initData")
+    received = pairs.pop("hash", None)
+    if not received:
+        raise HTTPException(401, "no hash")
+    check = "\n".join(f"{k}={pairs[k]}" for k in sorted(pairs))
+    secret = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
+    calc = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(calc, received):
+        raise HTTPException(401, "bad signature")
+    import json
+    user = json.loads(pairs.get("user", "{}"))
+    if not user.get("id"):
+        raise HTTPException(401, "no user")
+    return user
+
+
+class CodeReq(BaseModel):
+    init_data: str
+    phone: str
+
+
+class SignInReq(BaseModel):
+    init_data: str
+    phone: str
+    code: str
+    password: str | None = None
+
+
+# --------------------------------------------------------------------------
+# API
+# --------------------------------------------------------------------------
+@app.post("/api/send_code")
+async def send_code(req: CodeReq):
+    user = verify_init_data(req.init_data)
+    uid = int(user["id"])
+    if not (API_ID and API_HASH):
+        raise HTTPException(500, "API_ID/API_HASH not configured")
+    client = TelegramClient(StringSession(), API_ID, API_HASH)
+    await client.connect()
+    try:
+        sent = await client.send_code_request(req.phone)
+    except Exception as e:  # noqa: BLE001
+        await client.disconnect()
+        raise HTTPException(400, f"send_code failed: {e}")
+    _pending[uid] = {"client": client, "phone": req.phone,
+                     "phone_code_hash": sent.phone_code_hash}
+    return {"ok": True, "message": "Telegram បានផ្ញើ code"}
+
+
+@app.post("/api/sign_in")
+async def sign_in(req: SignInReq):
+    user = verify_init_data(req.init_data)
+    uid = int(user["id"])
+    p = _pending.get(uid)
+    if not p:
+        raise HTTPException(400, "សូម send code មុនសិន")
+    client: TelegramClient = p["client"]
+    try:
+        try:
+            await client.sign_in(req.phone, req.code, phone_code_hash=p["phone_code_hash"])
+        except SessionPasswordNeededError:
+            if not req.password:
+                return {"ok": False, "need_password": True}
+            await client.sign_in(password=req.password)
+        session = client.session.save()
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, f"sign_in failed: {e}")
+    finally:
+        pass
+
+    await client.disconnect()
+    _pending.pop(uid, None)
+
+    storage.save_tenant(uid, session, username=user.get("username", ""),
+                        phone=req.phone)
+    started = await manager.start(uid, session)
+    return {"ok": True, "protected": started}
+
+
+@app.get("/api/status")
+async def status(init_data: str):
+    user = verify_init_data(init_data)
+    uid = int(user["id"])
+    t = storage.get_tenant(uid)
+    return {
+        "registered": bool(t),
+        "active": bool(t and t["active"]),
+        "running": manager.is_running(uid),
+        "plan": (t or {}).get("plan", "free"),
+    }
+
+
+@app.post("/api/stop")
+async def stop(req: CodeReq):
+    user = verify_init_data(req.init_data)
+    uid = int(user["id"])
+    await manager.stop(uid)
+    storage.set_active(uid, False)
+    return {"ok": True}
+
+
+@app.post("/api/start")
+async def start(req: CodeReq):
+    user = verify_init_data(req.init_data)
+    uid = int(user["id"])
+    s = storage.get_session(uid)
+    if not s:
+        raise HTTPException(400, "មិនទាន់ register")
+    storage.set_active(uid, True)
+    ok = await manager.start(uid, s)
+    return {"ok": ok}
+
+
+@app.get("/")
+async def index():
+    return FileResponse(os.path.join(HERE, "static", "index.html"))
+
+
+@app.get("/healthz")
+async def healthz():
+    return {"ok": True, "tenants_running": manager.count()}
+
+
+@app.on_event("startup")
+async def _resume_tenants():
+    for uid in storage.active_tenants():
+        s = storage.get_session(uid)
+        if s:
+            try:
+                await manager.start(uid, s)
+            except Exception as e:  # noqa: BLE001
+                log.warning("resume tenant %s failed: %s", uid, e)
+    log.info("platform ready — %d tenants running", manager.count())
+
+
+app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="static")

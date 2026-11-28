@@ -25,3 +25,9 @@ build/
 dist/
 *.spec
 FileGuard.exe
+
+# Managed platform
+webapp/tenants.db
+webapp/tenants.db-journal
+tenants.db
+_t.db

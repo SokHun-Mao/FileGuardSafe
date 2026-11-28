@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="km">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FileGuard</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root { --bg:#0f1419; --card:#1a2027; --fg:#e8eef4; --muted:#8aa; --accent:#2ea6ff;
+          --ok:#2ecc71; --bad:#ff5d5d; --line:#263040; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"Segoe UI",system-ui,sans-serif;
+         background:var(--tg-theme-bg-color,var(--bg)); color:var(--tg-theme-text-color,var(--fg));
+         padding:16px; }
+  .wrap { max-width:460px; margin:0 auto; }
+  .logo { font-size:40px; text-align:center; margin:8px 0 2px; }
+  h1 { font-size:20px; text-align:center; margin:0 0 4px; }
+  .sub { text-align:center; color:var(--muted); font-size:13px; margin-bottom:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px;
+          padding:16px; margin-bottom:12px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  input { width:100%; padding:12px; border-radius:10px; border:1px solid var(--line);
+          background:#0d1217; color:var(--fg); font-size:16px; }
+  button { width:100%; padding:13px; border:0; border-radius:10px; font-size:16px;
+           font-weight:600; color:#fff; background:var(--accent); margin-top:14px; cursor:pointer; }
+  button.stop { background:var(--bad); }
+  button:disabled { opacity:.5; }
+  .status { text-align:center; font-size:18px; font-weight:700; padding:10px 0; }
+  .on { color:var(--ok); } .off { color:var(--bad); }
+  .hint { font-size:12px; color:var(--muted); margin-top:8px; line-height:1.5; }
+  .hidden { display:none; }
+  .err { color:var(--bad); font-size:13px; margin-top:8px; min-height:16px; }
+  ul { margin:8px 0 0; padding-left:18px; color:var(--muted); font-size:13px; line-height:1.7; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="logo">🛡️</div>
+  <h1>FileGuard</h1>
+  <div class="sub">ការពារ Telegram ពី file hack · 24/7</div>
+
+  <!-- STATUS -->
+  <div class="card" id="statusCard">
+    <div class="status" id="statusText">កំពុងពិនិត្យ...</div>
+    <button id="startBtn" class="hidden">▶ បើកការពារ</button>
+    <button id="stopBtn" class="stop hidden">⏹ បិទការពារ</button>
+  </div>
+
+  <!-- ONBOARD -->
+  <div class="card hidden" id="onboard">
+    <div id="step1">
+      <label>លេខទូរស័ព្ទ Telegram (ឧ. +85512345678)</label>
+      <input id="phone" type="tel" placeholder="+855...">
+      <button id="sendBtn">ផ្ញើ code</button>
+    </div>
+    <div id="step2" class="hidden">
+      <label>Code ពី Telegram</label>
+      <input id="code" type="number" placeholder="12345">
+      <label>2FA password (បើមាន)</label>
+      <input id="pass" type="password" placeholder="(ទទេបើគ្មាន)">
+      <button id="signBtn">✅ បើកការពារ</button>
+    </div>
+    <div class="err" id="err"></div>
+    <ul>
+      <li>File hack (.exe .apk ...) → លុបស្វ័យប្រវត្តិ</li>
+      <li>Malware ក្នុង zip/rar → VirusTotal</li>
+      <li>Phishing link → block</li>
+    </ul>
+  </div>
+
+  <div class="hint">🔐 Session អ្នកត្រូវ encrypt ទុកសុវត្ថិភាព។ យើងមិនអាន message អ្នកទេ — ត្រឹមតែ scan file ចូល។</div>
+</div>
+
+<script>
+const tg = window.Telegram.WebApp;
+tg.ready(); tg.expand();
+const initData = tg.initData || "";
+const $ = s => document.querySelector(s);
+
+async function api(path, body) {
+  const opt = { method:"POST", headers:{"Content-Type":"application/json"} };
+  opt.body = JSON.stringify(Object.assign({ init_data: initData }, body||{}));
+  const r = await fetch(path, opt);
+  if (!r.ok) throw new Error((await r.json().catch(()=>({detail:r.status}))).detail);
+  return r.json();
+}
+
+function showStatus(running, registered) {
+  $("#statusText").className = "status " + (running ? "on" : "off");
+  $("#statusText").textContent = running ? "🟢 កំពុងការពារ" : "🔴 មិនកំពុងការពារ";
+  $("#startBtn").classList.toggle("hidden", running || !registered);
+  $("#stopBtn").classList.toggle("hidden", !running);
+  $("#onboard").classList.toggle("hidden", registered);
+}
+
+async function refresh() {
+  try {
+    const r = await fetch("/api/status?init_data="+encodeURIComponent(initData));
+    const s = await r.json();
+    showStatus(s.running, s.registered);
+  } catch(e) { $("#statusText").textContent = "⚠️ " + e; }
+}
+
+$("#sendBtn").onclick = async () => {
+  $("#err").textContent = "";
+  const phone = $("#phone").value.trim();
+  if (!phone.startsWith("+")) { $("#err").textContent = "ដាក់ +855 ពីមុខ"; return; }
+  $("#sendBtn").disabled = true; $("#sendBtn").textContent = "កំពុងផ្ញើ...";
+  try {
+    await api("/api/send_code", { phone });
+    $("#step1").classList.add("hidden");
+    $("#step2").classList.remove("hidden");
+  } catch(e) { $("#err").textContent = e; }
+  $("#sendBtn").disabled = false; $("#sendBtn").textContent = "ផ្ញើ code";
+};
+
+$("#signBtn").onclick = async () => {
+  $("#err").textContent = "";
+  const phone = $("#phone").value.trim();
+  const code = $("#code").value.trim();
+  const password = $("#pass").value;
+  $("#signBtn").disabled = true; $("#signBtn").textContent = "កំពុងបើក...";
+  try {
+    const r = await api("/api/sign_in", { phone, code, password });
+    if (r.need_password) { $("#err").textContent = "ត្រូវការ 2FA password"; }
+    else { tg.showAlert("✅ បើកការពារជោគជ័យ!"); await refresh(); }
+  } catch(e) { $("#err").textContent = e; }
+  $("#signBtn").disabled = false; $("#signBtn").textContent = "✅ បើកការពារ";
+};
+
+$("#startBtn").onclick = async () => { await api("/api/start"); refresh(); };
+$("#stopBtn").onclick = async () => {
+  tg.showConfirm("បិទការពារ?", async ok => { if(ok){ await api("/api/stop"); refresh(); } });
+};
+
+refresh();
+</script>
+</body>
+</html>
