@@ -37,9 +37,9 @@ class VTResult:
 
     def summary(self) -> str:
         if not self.found:
-            return f"VirusTotal: unknown file ({self.note})"
-        return (f"VirusTotal: {self.malicious} malicious / "
-                f"{self.suspicious} suspicious of {self.total} engines")
+            return f"VirusTotal: ឯកសារមិនស្គាល់ ({self.note})"
+        return (f"VirusTotal: រកឃើញ malware {self.malicious} / "
+                f"គួរសង្ស័យ {self.suspicious} ក្នុងចំណោម {self.total} engines")
 
 
 def sha256_of(data: bytes) -> str:

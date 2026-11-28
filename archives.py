@@ -41,7 +41,7 @@ def _check_names(names: list[str]) -> tuple[bool, str]:
             continue
         block, reason = rules.check_file(os.path.basename(inner), None)
         if block:
-            return True, f"archive contains '{inner}' — {reason}"
+            return True, f"ក្នុង archive មានឯកសារគ្រោះថ្នាក់ '{inner}' — {reason}"
     return False, "archive contents look clean"
 
 

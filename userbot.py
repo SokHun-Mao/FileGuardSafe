@@ -137,10 +137,10 @@ async def _group_fallback(client, event, safe_name, reason, sender_desc) -> None
     if GROUP_NO_ADMIN_ACTION in {"warn", "both"}:
         try:
             await event.reply(
-                "⚠️ <b>DANGEROUS FILE — do NOT open or download it.</b>\n"
-                f"File: <code>{safe_name}</code>\n"
-                f"Reason: {reason}\n"
-                "The sender's account may be hacked. Admins, please remove it.",
+                "⚠️ <b>ឯកសារគ្រោះថ្នាក់ — កុំបើក ឬ download!</b>\n"
+                f"ឈ្មោះ៖ <code>{safe_name}</code>\n"
+                f"មូលហេតុ៖ {reason}\n"
+                "Account អ្នកផ្ញើប្រហែលត្រូវបានគេ hack។ សូម admin លុបវាចេញ។",
                 parse_mode="html",
             )
         except Exception as e:
@@ -151,9 +151,9 @@ async def _group_fallback(client, event, safe_name, reason, sender_desc) -> None
             title = getattr(event.chat, "title", None) or str(event.chat_id)
             await client.send_message(
                 "me",  # your own Saved Messages
-                f"🔔 Dangerous file detected in group: {title}\n"
-                f"File: {safe_name}\nReason: {reason}\nFrom: {sender_desc}\n"
-                "You are not an admin there, so it was not deleted automatically.",
+                f"🔔 ឃើញឯកសារគ្រោះថ្នាក់ក្នុងក្រុម៖ {title}\n"
+                f"ឈ្មោះ៖ {safe_name}\nមូលហេតុ៖ {reason}\nពី៖ {sender_desc}\n"
+                "អ្នកមិនមែន admin ក្នុងក្រុមនោះ ដូច្នេះវាមិនត្រូវបានលុបស្វ័យប្រវត្តិទេ។",
             )
         except Exception as e:
             log.warning("Could not alert Saved Messages: %s", e)
@@ -231,9 +231,10 @@ async def _handle(client: TelegramClient, event) -> None:
         try:
             await client.send_message(
                 event.chat_id,
-                f"🛡️ A dangerous {what} was auto-removed by your guard.\n"
-                f"Detail: {safe_name}\nReason: {reason}\n"
-                f"Do NOT re-download/click it — this account may be compromised.",
+                f"🛡️ ខ្លឹមសារគ្រោះថ្នាក់ត្រូវបានលុបដោយស្វ័យប្រវត្តិ។\n"
+                f"ឈ្មោះ៖ {safe_name}\n"
+                f"មូលហេតុ៖ {reason}\n"
+                f"⚠️ កុំ download ឬចុចវា — account អ្នកផ្ញើប្រហែលត្រូវបានគេ hack។",
             )
         except Exception as e:
             log.warning("Could not send warning: %s", e)

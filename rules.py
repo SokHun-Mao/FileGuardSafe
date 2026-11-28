@@ -76,11 +76,11 @@ def check_file(filename: str | None, mime_type: str | None) -> tuple[bool, str]:
 
     # 1) Dangerous extension.
     if ext in DANGEROUS_EXTENSIONS:
-        return True, f"dangerous file type ({ext})"
+        return True, f"ប្រភេទឯកសារគ្រោះថ្នាក់ ({ext})"
 
     # 2) Dangerous MIME type even if the name looks harmless.
     if mime in DANGEROUS_MIME_TYPES:
-        return True, f"executable content ({mime})"
+        return True, f"ខ្លឹមសារ executable ({mime})"
 
     # 3) Double-extension trick, e.g. "invoice.pdf.exe" or "photo.jpg.scr".
     #    If any non-final segment is a known-safe doc but the final is risky,
@@ -90,7 +90,7 @@ def check_file(filename: str | None, mime_type: str | None) -> tuple[bool, str]:
     if stripped != name.lower():
         inner_ext = _split_ext(stripped)
         if inner_ext in DANGEROUS_EXTENSIONS:
-            return True, f"disguised file type ({inner_ext})"
+            return True, f"ឯកសារក្លែងឈ្មោះ ({inner_ext})"
 
     # 4) Archives: flagged but not auto-blocked by default. The bot caller
     #    decides. We report it so the caller can log / warn.
