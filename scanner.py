@@ -68,6 +68,8 @@ class Verdict:
 # returning bytes or None (too big / failed). Called at most once.
 DataLoader = Callable[[], Awaitable[Optional[bytes]]]
 
+_YARA_MAX_BYTES = int(os.getenv("YARA_MAX_MB", "20")) * 1024 * 1024
+
 _DOC_EXTS = {
     ".pdf", ".docx", ".xlsx", ".pptx", ".docm", ".xlsm", ".pptm",
     ".doc", ".xls", ".ppt", ".ppsx", ".dotx", ".rtf",
@@ -122,7 +124,7 @@ async def scan_file(
     archive_cap = cfg.archive_max_mb * 1024 * 1024
     vt_cap      = cfg.vt_max_mb * 1024 * 1024
     doc_cap     = cfg.doc_max_mb * 1024 * 1024
-    yara_cap    = int(os.getenv("YARA_MAX_MB", "20")) * 1024 * 1024
+    yara_cap    = _YARA_MAX_BYTES
     pe_cap      = 20 * 1024 * 1024  # 20 MB
     # size_bytes==0 means Telegram didn't report a size (unknown).
     # Treat unknown size as scannable for head-based checks (safe: head_loader caps at 1MB).

@@ -171,14 +171,14 @@ def _attach(client: TelegramClient, sem: asyncio.Semaphore, uid: int) -> None:
                 return
 
         # ---- Photo scan: magic bytes only (catches executables disguised as images) ----
-        # YARA is intentionally NOT run on photos — steganography rules produce
-        # too many false positives on normal JPEG/PNG data.
+        # YARA intentionally skipped — steganography rules produce false positives on JPEG/PNG.
         if not blocked and getattr(msg, "photo", None) is not None and event.is_private:
             try:
                 head_bytes = b""
-                async for _ch in client.iter_download(msg, request_size=65536):
-                    head_bytes = bytes(_ch)[:64]
-                    break
+                async with sem:  # same semaphore as doc downloads — prevents concurrent iter_download
+                    async for _ch in client.iter_download(msg, request_size=65536):
+                        head_bytes = bytes(_ch)[:64]
+                        break
                 if head_bytes:
                     import archives as _arch2
                     label = _arch2.executable_label(head_bytes)
@@ -232,8 +232,7 @@ def _attach(client: TelegramClient, sem: asyncio.Semaphore, uid: int) -> None:
                 pass
         log.warning("BLOCKED name=%r reason=%r chat=%s", name, reason, event.chat_id)
         asyncio.create_task(_notify_owner(uid, name, reason, "guard"))
-        loop = asyncio.get_event_loop()
-        loop.run_in_executor(None, _storage.log_scan_event, uid, name, reason, "guard")
+        asyncio.get_running_loop().run_in_executor(None, _storage.log_scan_event, uid, name, reason, "guard")
 
     @client.on(events.NewMessage(outgoing=True))
     async def _on_out(event):
@@ -283,8 +282,7 @@ def _attach(client: TelegramClient, sem: asyncio.Semaphore, uid: int) -> None:
         log.warning("OUTGOING-BLOCKED uid=%s name=%r reason=%r chat=%s",
                     uid, name, reason, event.chat_id)
         asyncio.create_task(_notify_owner(uid, name, reason, "outgoing-guard"))
-        loop = asyncio.get_event_loop()
-        loop.run_in_executor(None, _storage.log_scan_event, uid, name, reason, "outgoing-guard")
+        asyncio.get_running_loop().run_in_executor(None, _storage.log_scan_event, uid, name, reason, "outgoing-guard")
 
 
 class TenantManager:
@@ -315,7 +313,8 @@ class TenantManager:
         if self.count() >= MAX_TENANTS:
             raise CapacityError(f"platform is full ({MAX_TENANTS} max)")
         try:
-            if _storage.get_tenant(user_id) and _storage.get_tenant(user_id).get("blocked"):
+            t = _storage.get_tenant(user_id)
+            if t and t.get("blocked"):
                 log.warning("tenant %s is blocked — refusing to start", user_id)
                 return False
         except Exception:

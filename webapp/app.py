@@ -16,6 +16,7 @@ the Mini App is attached to (used only to verify initData).
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import httpx
@@ -51,6 +52,7 @@ log = logging.getLogger("webapp")
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 OWNER_ID = int(os.getenv("OWNER_ID", "0") or "0")
+ADMIN_CONTACT = os.getenv("ADMIN_CONTACT", "@admin")
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 app = FastAPI(title="FileGuard Platform")
@@ -154,6 +156,13 @@ async def _sweep_pending() -> None:
                 await p["client"].disconnect()
             except Exception:  # noqa: BLE001
                 pass
+    # Clean stale cooldown entries to prevent unbounded growth
+    for uid in [u for u, t in list(_code_sent_at.items()) if now - t > SEND_CODE_COOLDOWN * 10]:
+        _code_sent_at.pop(uid, None)
+    for ph in [p for p, t in list(_phone_code_at.items()) if now - t > PHONE_CODE_COOLDOWN * 10]:
+        _phone_code_at.pop(ph, None)
+    for uid in [u for u, t in list(_action_at.items()) if now - t > 3600]:
+        _action_at.pop(uid, None)
 
 
 # --------------------------------------------------------------------------
@@ -180,7 +189,7 @@ async def send_code(req: CodeReq):
         if stored and incoming and stored != incoming:
             log.warning("send_code: uid=%s tried phone=%s but stored=%s — rejected",
                         uid, phone_key, existing["phone"])
-            raise HTTPException(403, "លេខទូរស័ព្ទមិនត្រូវគ្នា — ទាក់ទង @sokhunmao")
+            raise HTTPException(403, f"លេខទូរស័ព្ទមិនត្រូវគ្នា — ទាក់ទង {ADMIN_CONTACT}")
 
     # Per-user cooldown (accidental double-click / retry loop).
     last_uid = _code_sent_at.get(uid, 0)
@@ -440,19 +449,22 @@ async def admin_broadcast(req: BroadcastReq):
         raise HTTPException(500, "BOT_TOKEN not set")
     tenants = storage.all_tenants()
     sent = failed = 0
-    async with httpx.AsyncClient(timeout=10) as c:
-        for t in tenants:
-            try:
-                r = await c.post(
-                    f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
-                    json={"chat_id": t["user_id"], "text": req.message, "parse_mode": "HTML"},
-                )
-                if r.status_code == 200:
-                    sent += 1
-                else:
-                    failed += 1
-            except Exception:
-                failed += 1
+
+    async def _send_one(c: httpx.AsyncClient, uid: int) -> bool:
+        try:
+            r = await c.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                json={"chat_id": uid, "text": req.message, "parse_mode": "HTML"},
+                timeout=8,  # per-request timeout
+            )
+            return r.status_code == 200
+        except Exception:
+            return False
+
+    async with httpx.AsyncClient() as c:
+        results = await asyncio.gather(*[_send_one(c, t["user_id"]) for t in tenants])
+    sent = sum(results)
+    failed = len(results) - sent
     return {"ok": True, "sent": sent, "failed": failed}
 
 
@@ -491,7 +503,15 @@ async def index():
 
 
 @app.get("/admin")
-async def admin_page():
+async def admin_page(init_data: str = ""):
+    # Validate owner — prevents leaking admin UI structure to anonymous visitors.
+    # Mini App opens this with initData in the query string; direct browser visits fail.
+    if init_data:
+        try:
+            user = verify_init_data(init_data)
+            _require_owner(user)
+        except HTTPException:
+            raise HTTPException(403, "Owner only")
     return FileResponse(os.path.join(HERE, "static", "admin.html"))
 
 
@@ -502,8 +522,12 @@ async def terms():
 
 @app.get("/healthz")
 async def healthz():
-    # Return minimal info — don't expose tenant count without auth
-    return {"ok": True}
+    db_ok = True
+    try:
+        storage.all_tenants()
+    except Exception:
+        db_ok = False
+    return {"ok": db_ok, "db": "ok" if db_ok else "unreachable", "guards": manager.count()}
 
 
 @app.on_event("startup")

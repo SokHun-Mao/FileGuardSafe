@@ -273,8 +273,8 @@ def log_scan_event(user_id: int, filename: str, reason: str, layer: str) -> None
                 (user_id, (filename or "")[:200], (reason or "")[:500], layer, time.time()),
             )
         conn.commit()
-    except Exception:
-        pass
+    except Exception as e:
+        log.warning("log_scan_event failed (event lost): %s", e)
     finally:
         pool.putconn(conn)
 
