@@ -125,14 +125,17 @@ def _attach(client: TelegramClient, sem: asyncio.Semaphore, uid: int) -> None:
                     return await client.download_media(msg, file=bytes)
 
             async def _head():
-                chunks: list[bytes] = []
-                total = 0
-                async for ch in client.iter_download(msg, request_size=65536):
-                    chunks.append(bytes(ch))
-                    total += len(chunks[-1])
-                    if total >= 1024 * 1024:
-                        break
-                return b"".join(chunks)[:1024 * 1024]
+                # Use same semaphore as _loader — prevents concurrent Telethon
+                # iter_download calls on the same client (causes silent scan skip).
+                async with sem:
+                    chunks: list[bytes] = []
+                    total = 0
+                    async for ch in client.iter_download(msg, request_size=65536):
+                        chunks.append(bytes(ch))
+                        total += len(chunks[-1])
+                        if total >= 1024 * 1024:
+                            break
+                    return b"".join(chunks)[:1024 * 1024]
 
             verdict = await scanner.scan_file(filename, mime, size, _loader,
                                               SCAN_CFG, head_loader=_head)
