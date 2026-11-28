@@ -61,11 +61,16 @@ def _ext(name: str) -> str:
     return os.path.splitext((name or "").lower())[1]
 
 
-def _content_is_executable(head: bytes) -> str | None:
+def executable_label(head: bytes) -> str | None:
+    """If the leading bytes are an executable/code signature, return its label."""
     for sig, label in EXECUTABLE_MAGIC:
         if head.startswith(sig):
             return label
     return None
+
+
+# backward-compatible alias
+_content_is_executable = executable_label
 
 
 def _check_entry(inner_name: str, head: bytes) -> tuple[bool, str]:

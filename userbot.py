@@ -199,7 +199,16 @@ async def _handle(client: TelegramClient, event) -> None:
         async def _loader():
             return await client.download_media(message, file=bytes)
 
-        verdict = await scanner.scan_file(filename, mime, size, _loader, SCAN_CFG)
+        async def _head_loader():
+            # Download just the first chunk (~4KB) to read the file's magic
+            # bytes — fast, catches a renamed/disguised executable in FREE mode.
+            async for chunk in client.iter_download(message, request_size=4096, limit=1):
+                return bytes(chunk[:64])
+            return b""
+
+        verdict = await scanner.scan_file(
+            filename, mime, size, _loader, SCAN_CFG, head_loader=_head_loader
+        )
         if verdict.block:
             reason, detail, what = verdict.reason, verdict.detail, f"file ({verdict.layer})"
             blocked = True

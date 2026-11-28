@@ -69,6 +69,7 @@ async def scan_file(
     cfg: ScanConfig,
     *,
     skip_name_rules: bool = False,
+    head_loader: Optional[DataLoader] = None,
 ) -> Verdict:
     """Scan a file through all layers.
 
@@ -106,6 +107,24 @@ async def scan_file(
         except Exception as e:  # noqa: BLE001
             log.warning("download for deep scan failed: %s", e)
             data = None
+
+    # ---- Layer 1.5: content magic bytes (catches a renamed/disguised
+    #      executable, e.g. malware.exe sent as "photo.jpg"). Cheap: uses the
+    #      already-downloaded data, or fetches just the first bytes. ----
+    if not skip_name_rules:
+        import archives
+        head = (data[:64] if data else None)
+        if head is None and head_loader is not None:
+            try:
+                head = await head_loader()
+            except Exception as e:  # noqa: BLE001
+                log.warning("head fetch failed: %s", e)
+                head = None
+        if head:
+            label = archives.executable_label(head)
+            if label:
+                return Verdict(True, f"ឯកសារលាក់ខ្លួន — {label} (rename extension)",
+                               layer="content")
 
     # ---- Layer 2: look inside archives ----
     if want_archive and data is not None:
