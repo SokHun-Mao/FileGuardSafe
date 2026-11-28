@@ -127,6 +127,79 @@ def executable_label(head: bytes) -> str | None:
 _content_is_executable = executable_label
 
 
+def peek_archive_names(filename: str | None, head: bytes) -> list[str] | None:
+    """Extract filenames from the first N bytes of an archive — no full download needed.
+
+    Returns a list of inner filenames if the format supports header-first parsing,
+    or None if the format is opaque (compressed headers, unknown format, etc.).
+
+    Supports: ZIP (local file headers at start), RAR (file headers at start).
+    Does NOT support: 7z (headers at end), .tar.gz/bz2/xz (compressed stream).
+    """
+    if not head:
+        return None
+
+    # ---- ZIP: local file headers begin at byte 0 (signature PK\x03\x04) ----
+    if head[:2] == b"PK":
+        names: list[str] = []
+        i = 0
+        while i <= len(head) - 30:
+            if head[i:i+4] != b"PK\x03\x04":
+                i += 1
+                continue
+            # local file header layout:
+            #   offset 26: filename length (2 bytes LE)
+            #   offset 28: extra field length (2 bytes LE)
+            #   offset 30: filename bytes
+            fname_len  = int.from_bytes(head[i+26:i+28], "little")
+            extra_len  = int.from_bytes(head[i+28:i+30], "little")
+            fname_end  = i + 30 + fname_len
+            if fname_end > len(head):
+                break
+            try:
+                fname = head[i+30:fname_end].decode("utf-8", errors="replace")
+            except Exception:
+                i += 1
+                continue
+            if fname and not fname.endswith("/"):
+                names.append(fname)
+            i = fname_end + extra_len
+            if len(names) >= 200:
+                break
+        return names if names else None
+
+    # ---- RAR v4 (signature Rar!\x1a\x07\x00) ----
+    if head[:7] == b"Rar!\x1a\x07\x00":
+        try:
+            import rarfile
+            import io
+            with rarfile.RarFile(io.BytesIO(head)) as rf:
+                return rf.namelist()
+        except Exception:
+            return None
+
+    # ---- RAR v5 (signature Rar!\x1a\x07\x01\x00) ----
+    if head[:8] == b"Rar!\x1a\x07\x01\x00":
+        try:
+            import rarfile
+            import io
+            with rarfile.RarFile(io.BytesIO(head)) as rf:
+                return rf.namelist()
+        except Exception:
+            return None
+
+    return None
+
+
+def check_peeked_names(inner_names: list[str]) -> tuple[bool, str]:
+    """Check a list of inner filenames (from peek_archive_names) for dangerous entries."""
+    for name in inner_names:
+        block, reason = _check_entry(name, b"")
+        if block:
+            return True, reason
+    return False, ""
+
+
 def _check_entry(inner_name: str, head: bytes) -> tuple[bool, str]:
     """Check one inner file by name AND by content magic bytes."""
     if inner_name.endswith("/") or inner_name.endswith("\\"):

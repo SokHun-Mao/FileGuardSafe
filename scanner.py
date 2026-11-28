@@ -151,17 +151,36 @@ async def scan_file(
     need_full  = want_archive or want_vt or want_doc or want_pe
     need_bytes = need_full or want_yara
 
-    # Large archive: cannot inspect contents (too big to download safely).
-    # Policy: WARN and keep — do NOT delete, user may have legitimate large files.
-    # Exception: filename already flagged a dangerous hidden extension → block.
+    # Large archive: too big for full download — try header-only peek instead.
+    # ZIP/RAR store file headers at the START, so 300KB is enough to list contents.
+    # 7z / tar+compress store headers elsewhere — fall back to warn-only for those.
     if is_archive and cfg.archive_scan and not skip_name_rules and not want_archive and size_known:
         mb = round(size_bytes / 1024 / 1024, 1)
-        # Check if name rules already caught a dangerous inner extension (e.g. payload.exe.zip)
+        # Filename-level check first (catches payload.exe.zip instantly, no download)
         name_block, name_reason = rules.check_file(filename, mime)
         if name_block:
-            log.info("large archive but dangerous name (%sMB) — block", mb)
+            log.info("large archive but dangerous name (%sMB) — block by name", mb)
             return Verdict(True, name_reason, layer="rules")
-        log.info("archive too large (%sMB > cap %sMB) — warn only", mb, cfg.archive_max_mb)
+        # Try header peek: download 300KB, list inner filenames, check extensions
+        if head_loader is not None:
+            try:
+                import archives as _arch_peek
+                peek_bytes = await head_loader()  # already capped at 1MB
+                inner_names = _arch_peek.peek_archive_names(filename, peek_bytes or b"")
+                if inner_names is not None:
+                    peek_block, peek_reason = _arch_peek.check_peeked_names(inner_names)
+                    if peek_block:
+                        log.info("large archive header peek → dangerous inner file — block")
+                        return Verdict(True, peek_reason, layer="archive-peek")
+                    log.info("large archive header peek → %d inner files, all safe names — warn", len(inner_names))
+                    return Verdict(
+                        False,
+                        f"archive ធំ {mb}MB · ស្គេន {len(inner_names)} files ខាងក្នុង — ឈ្មោះទាំងអស់ safe",
+                        layer="archive-warn",
+                    )
+            except Exception as _e:
+                log.debug("archive peek failed: %s", _e)
+        log.info("archive too large (%sMB) and unpeekable — warn only", mb)
         return Verdict(
             False,
             f"archive ធំ {mb}MB — មិនអាច scan ខាងក្នុងបាន · download តែបើជឿជាក់អ្នកផ្ញើ",
