@@ -54,6 +54,11 @@ app = FastAPI(title="FileGuard Platform")
 manager = TenantManager()
 _pending: dict[int, dict] = {}  # user_id -> {client, phone, phone_code_hash}
 
+# Rate limit: track last send_code time per PHONE NUMBER (not per user).
+# Prevents any Mini App user from flooding someone else's phone with codes.
+_phone_last_code: dict[str, float] = {}   # phone -> timestamp
+PHONE_CODE_COOLDOWN = int(os.getenv("PHONE_CODE_COOLDOWN", "60"))  # seconds
+
 
 # --------------------------------------------------------------------------
 # Telegram Mini App auth
@@ -133,6 +138,28 @@ async def send_code(req: CodeReq):
     uid = int(user["id"])
     if not API_POOL:
         raise HTTPException(500, "API_ID/API_HASH not configured")
+
+    # ---- Phone rate-limit: max 1 code per phone per PHONE_CODE_COOLDOWN sec ----
+    phone_key = req.phone.strip()
+    now = time.time()
+    last = _phone_last_code.get(phone_key, 0)
+    if now - last < PHONE_CODE_COOLDOWN:
+        wait = int(PHONE_CODE_COOLDOWN - (now - last))
+        raise HTTPException(429, f"សូមរង់ចាំ {wait} វិនាទី មុនផ្ញើ code ម្ដងទៀត")
+
+    # ---- Guard: if this user already HAS a registered+active session,
+    #      their phone is known — reject a request for a DIFFERENT phone.
+    #      This stops an attacker who stole someone's Telegram account from
+    #      re-registering it under a different phone via our Mini App. ----
+    existing = storage.get_tenant(uid)
+    if existing and existing.get("phone"):
+        stored = existing["phone"].strip().lstrip("+")
+        incoming = phone_key.lstrip("+")
+        if stored and incoming and stored != incoming:
+            log.warning("send_code: uid=%s tried phone=%s but stored=%s — rejected",
+                        uid, phone_key, existing["phone"])
+            raise HTTPException(403, "លេខទូរស័ព្ទមិនត្រូវគ្នា — ទាក់ទង @sokhunmao")
+
     await _sweep_pending()
     # Clean up any earlier pending login for this user (avoids leaked clients).
     old = _pending.pop(uid, None)
@@ -157,6 +184,7 @@ async def send_code(req: CodeReq):
     except Exception as e:  # noqa: BLE001
         await client.disconnect()
         raise HTTPException(400, f"send_code failed: {e}")
+    _phone_last_code[phone_key] = time.time()   # record successful send
     _pending[uid] = {"client": client, "phone": req.phone,
                      "phone_code_hash": sent.phone_code_hash, "ts": time.time(),
                      "awaiting_password": False, "api_id": api_id}
