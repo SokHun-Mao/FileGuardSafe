@@ -26,6 +26,7 @@ class ScanConfig:
     keep_archives: bool = True
     archive_scan: bool = True
     archive_max_mb: float = 50.0   # never pull a bigger archive into memory
+    block_encrypted: bool = True   # block password-protected archives
     vt_enabled: bool = False
     vt_api_key: str = ""
     vt_max_mb: float = 32.0
@@ -41,6 +42,7 @@ class ScanConfig:
             keep_archives=flag("KEEP_ARCHIVES", "true"),
             archive_scan=flag("ARCHIVE_SCAN", "true"),
             archive_max_mb=float(os.getenv("ARCHIVE_MAX_MB", "50") or "50"),
+            block_encrypted=flag("BLOCK_ENCRYPTED_ARCHIVES", "true"),
             vt_enabled=flag("VT_SCAN", "false") and bool(api),
             vt_api_key=api,
             vt_max_mb=float(os.getenv("VT_MAX_MB", "32") or "32"),
@@ -129,7 +131,7 @@ async def scan_file(
     # ---- Layer 2: look inside archives ----
     if want_archive and data is not None:
         import archives
-        a_block, a_reason = archives.inspect_archive(filename, data)
+        a_block, a_reason = archives.inspect_archive(filename, data, cfg.block_encrypted)
         if a_block:
             return Verdict(True, a_reason, layer="archive")
         # If we can't look inside (rar/7z) and policy says don't keep archives:

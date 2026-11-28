@@ -92,7 +92,8 @@ def _check_entry(inner_name: str, head: bytes) -> tuple[bool, str]:
     return False, ""
 
 
-def inspect_archive(filename: str | None, data: bytes) -> tuple[bool, str]:
+def inspect_archive(filename: str | None, data: bytes,
+                    block_encrypted: bool = True) -> tuple[bool, str]:
     ext = _ext(filename or "")
 
     # ---- ZIP family ----
@@ -100,6 +101,10 @@ def inspect_archive(filename: str | None, data: bytes) -> tuple[bool, str]:
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as zf:
                 infos = zf.infolist()
+                # Password-protected entry (flag bit 0x1): content can't be
+                # inspected — a very common way to smuggle malware past scanners.
+                if block_encrypted and any(i.flag_bits & 0x1 for i in infos):
+                    return True, "archive ដាក់ password — scan ខាងក្នុងមិនបាន (គ្រោះថ្នាក់)"
                 if len(infos) > MAX_ENTRIES:
                     return True, f"archive has too many entries ({len(infos)})"
                 if sum(i.file_size for i in infos) > MAX_TOTAL_UNCOMPRESSED:
@@ -152,19 +157,24 @@ def inspect_archive(filename: str | None, data: bytes) -> tuple[bool, str]:
 
     # ---- 7-Zip (optional, needs py7zr) ----
     if ext == ".7z" or data[:6] == b"7z\xbc\xaf\x27\x1c":
-        return _inspect_7z(data)
+        return _inspect_7z(data, block_encrypted)
 
     # ---- RAR / ACE / others: cannot open with stdlib -> rely on VirusTotal ----
     return False, f"cannot inspect {ext or 'this archive'} locally (uses VirusTotal)"
 
 
-def _inspect_7z(data: bytes) -> tuple[bool, str]:
+def _inspect_7z(data: bytes, block_encrypted: bool = True) -> tuple[bool, str]:
     try:
         import py7zr  # optional dependency
     except Exception:  # noqa: BLE001
         return False, "cannot inspect .7z locally (install py7zr; uses VirusTotal)"
     try:
         with py7zr.SevenZipFile(io.BytesIO(data)) as z:
+            try:
+                if block_encrypted and z.needs_password():
+                    return True, "archive .7z ដាក់ password — scan ខាងក្នុងមិនបាន (គ្រោះថ្នាក់)"
+            except Exception:  # noqa: BLE001
+                pass
             names = z.getnames()
             if len(names) > MAX_ENTRIES:
                 return True, f"archive has too many entries ({len(names)})"
