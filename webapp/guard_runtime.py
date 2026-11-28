@@ -102,6 +102,39 @@ async def _notify_owner(uid: int, name: str, reason: str, layer: str) -> None:
 
 
 def _attach(client: TelegramClient, sem: asyncio.Semaphore, uid: int) -> None:
+
+    async def _scan_doc(msg):
+        """Scan a document message. Returns (verdict, name). verdict is None if not a doc."""
+        if msg.document is None or getattr(msg, "sticker", None):
+            return None, "(no doc)"
+        doc = msg.document
+        filename = None
+        for attr in getattr(doc, "attributes", []) or []:
+            if attr.__class__.__name__ == "DocumentAttributeFilename":
+                filename = attr.file_name
+        mime = getattr(doc, "mime_type", None)
+        name = filename or "(no name)"
+        size = getattr(msg.file, "size", 0) or 0
+
+        async def _loader():
+            async with sem:
+                return await client.download_media(msg, file=bytes)
+
+        async def _head():
+            async with sem:
+                chunks: list[bytes] = []
+                total = 0
+                async for ch in client.iter_download(msg, request_size=65536):
+                    chunks.append(bytes(ch))
+                    total += len(chunks[-1])
+                    if total >= 1024 * 1024:
+                        break
+                return b"".join(chunks)[:1024 * 1024]
+
+        verdict = await scanner.scan_file(filename, mime, size, _loader,
+                                          SCAN_CFG, head_loader=_head)
+        return verdict, name
+
     @client.on(events.NewMessage(incoming=True))
     async def _on(event):
         msg = event.message
@@ -112,34 +145,7 @@ def _attach(client: TelegramClient, sem: asyncio.Semaphore, uid: int) -> None:
         blocked = False
 
         if msg.document is not None and not msg.sticker:
-            doc = msg.document
-            filename = None
-            for attr in getattr(doc, "attributes", []) or []:
-                if attr.__class__.__name__ == "DocumentAttributeFilename":
-                    filename = attr.file_name
-            mime = getattr(doc, "mime_type", None)
-            name = filename or "(no name)"
-            size = getattr(msg.file, "size", 0) or 0
-
-            async def _loader():
-                async with sem:
-                    return await client.download_media(msg, file=bytes)
-
-            async def _head():
-                # Use same semaphore as _loader — prevents concurrent Telethon
-                # iter_download calls on the same client (causes silent scan skip).
-                async with sem:
-                    chunks: list[bytes] = []
-                    total = 0
-                    async for ch in client.iter_download(msg, request_size=65536):
-                        chunks.append(bytes(ch))
-                        total += len(chunks[-1])
-                        if total >= 1024 * 1024:
-                            break
-                    return b"".join(chunks)[:1024 * 1024]
-
-            verdict = await scanner.scan_file(filename, mime, size, _loader,
-                                              SCAN_CFG, head_loader=_head)
+            verdict, name = await _scan_doc(msg)
             if verdict.block:
                 reason, blocked = verdict.reason, True
             elif verdict.layer == "archive-warn":
@@ -225,6 +231,54 @@ def _attach(client: TelegramClient, sem: asyncio.Semaphore, uid: int) -> None:
         asyncio.create_task(_notify_owner(uid, name, reason, "guard"))
         loop = asyncio.get_event_loop()
         loop.run_in_executor(None, _storage.log_scan_event, uid, name, reason, "guard")
+
+    @client.on(events.NewMessage(outgoing=True))
+    async def _on_out(event):
+        """Scan files sent FROM the protected account (hacked-account scenario)."""
+        msg = event.message
+        if msg is None or msg.document is None or getattr(msg, "sticker", None):
+            return
+
+        verdict, name = await _scan_doc(msg)
+        if not verdict.block:
+            return
+
+        reason = verdict.reason
+        deleted = False
+        for _attempt in range(3):
+            try:
+                await client.delete_messages(event.chat_id, [msg.id], revoke=True)
+                deleted = True
+                break
+            except FloodWaitError as e:
+                log.warning("outgoing delete FloodWait %ss — retrying", e.seconds)
+                await asyncio.sleep(min(e.seconds + 1, 30))
+            except Exception as e:  # noqa: BLE001
+                log.warning("outgoing delete failed: %s", e)
+                break
+
+        status_line = ("✅ FileGuard លុបចោលស្វ័យប្រវត្តិហើយ"
+                       if deleted else
+                       "❌ លុបមិនបានទេ — ពិនិត្យ + លុបដៃជាបន្ទាន់!")
+        try:
+            await client.send_message(
+                "me",
+                f"🚨 <b>FileGuard — Outgoing Threat Detected!</b>\n\n"
+                f"📄 ឈ្មោះ: <code>{name}</code>\n"
+                f"⚠️ មូលហេតុ: {reason}\n\n"
+                f"{status_line}\n\n"
+                f"⛔ <b>Account អ្នកប្រហែលត្រូវបាន hack!</b>\n"
+                f"→ ប្ដូរ password + 2FA ភ្លាម\n"
+                f"→ Revoke sessions: <b>Settings › Privacy › Active Sessions</b>",
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+        log.warning("OUTGOING-BLOCKED uid=%s name=%r reason=%r chat=%s",
+                    uid, name, reason, event.chat_id)
+        asyncio.create_task(_notify_owner(uid, name, reason, "outgoing-guard"))
+        loop = asyncio.get_event_loop()
+        loop.run_in_executor(None, _storage.log_scan_event, uid, name, reason, "outgoing-guard")
 
 
 class TenantManager:
