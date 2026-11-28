@@ -297,28 +297,37 @@ async def _amain() -> None:
     await client.run_until_disconnected()
 
 
-def _check_license() -> None:
-    """Refuse to run without a valid license for the 'userbot' feature."""
+def _resolve_tier() -> bool:
+    """Return True for PRO, False for FREE. Never exits — FREE always works.
+
+    FREE  : file-type/MIME blocking, archive inspection, phishing links (DM).
+    PRO   : everything in FREE + VirusTotal content scan + group bot + support.
+    """
     key = os.getenv("LICENSE_KEY", "").strip()
     if not key:
-        raise SystemExit(
-            "No LICENSE_KEY set. Run 'python setup_wizard.py' to activate, "
-            "or contact your seller."
-        )
+        log.info("Running in FREE mode — core protection active.")
+        log.info("Upgrade to PRO for VirusTotal malware scanning + group bot.")
+        return False
     try:
         lic = licensing.verify(key)
     except licensing.LicenseError as e:
-        raise SystemExit(f"License error: {e}")
+        log.warning("License invalid (%s) — running in FREE mode.", e)
+        return False
     if "userbot" not in lic.features:
-        raise SystemExit("This license does not include personal-account (userbot) protection.")
-    log.info("License OK — %s (expires %s, %d days left)",
+        log.warning("License has no 'userbot' feature — running in FREE mode.")
+        return False
+    log.info("PRO mode — %s (expires %s, %d days left).",
              lic.customer, lic.expires, lic.days_left)
     if lic.days_left <= 7:
         log.warning("License expires in %d days — please renew.", lic.days_left)
+    return True
 
 
 def main() -> None:
-    _check_license()
+    is_pro = _resolve_tier()
+    if not is_pro:
+        # FREE tier: VirusTotal is a PRO-only feature.
+        SCAN_CFG.vt_enabled = False
     if not API_ID or not API_HASH:
         raise SystemExit(
             "API_ID / API_HASH not set. Run 'python setup_wizard.py' to set up."
