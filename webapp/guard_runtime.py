@@ -107,6 +107,20 @@ def _attach(client: TelegramClient) -> None:
                                               SCAN_CFG, head_loader=_head)
             if verdict.block:
                 reason, blocked = verdict.reason, True
+            elif verdict.layer == "archive-warn":
+                # Uninspectable archive (RAR/ACE) — warn but keep the file.
+                if event.is_private:
+                    try:
+                        await client.send_message(
+                            event.chat_id,
+                            f"⚠️ ឯកសារ '{name}' ជា RAR/archive ដែល scan ខាងក្នុងមិនបាន។\n"
+                            f"🔐 Download **តែបើអ្នកជឿជាក់** អ្នកផ្ញើ!\n"
+                            f"បើ file គ្រោះថ្នាក់ → ទាក់ទង @sokhunmao។"
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
+                log.info("WARNED (kept) name=%r chat=%s", name, event.chat_id)
+                return
 
         if not blocked and CHECK_LINKS and msg.message:
             lb, lr, _ = await links.scan_text_async(msg.message)

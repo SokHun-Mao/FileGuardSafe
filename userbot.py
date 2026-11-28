@@ -212,6 +212,15 @@ async def _handle(client: TelegramClient, event) -> None:
         if verdict.block:
             reason, detail, what = verdict.reason, verdict.detail, f"file ({verdict.layer})"
             blocked = True
+        elif verdict.layer == "archive-warn":
+            # RAR/ACE we cannot inspect — warn but keep (block_uninspectable=false).
+            await client.send_message(
+                chat_id,
+                f"⚠️ ឯកសារ '{safe_name}' ជា RAR/archive ដែល scan ខាងក្នុងមិនបាន\n"
+                f"(server មិន support RAR inspection)។\n"
+                f"🔐 Download **តែបើអ្នកជឿជាក់** អ្នកផ្ញើ!"
+            )
+            return
 
     # ---- Links: also scan message text / caption (even when a file is present,
     #      so a phishing link in a file's caption is still caught) ----

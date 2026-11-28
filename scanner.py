@@ -27,6 +27,7 @@ class ScanConfig:
     archive_scan: bool = True
     archive_max_mb: float = 50.0   # never pull a bigger archive into memory
     block_encrypted: bool = True   # block password-protected archives
+    block_uninspectable: bool = False  # warn-only for RAR/ACE we can't open
     doc_scan: bool = True          # PDF/Office structural heuristics
     doc_max_mb: float = 20.0
     vt_enabled: bool = False
@@ -45,6 +46,7 @@ class ScanConfig:
             archive_scan=flag("ARCHIVE_SCAN", "true"),
             archive_max_mb=float(os.getenv("ARCHIVE_MAX_MB", "50") or "50"),
             block_encrypted=flag("BLOCK_ENCRYPTED_ARCHIVES", "true"),
+            block_uninspectable=flag("BLOCK_UNINSPECTABLE", "false"),
             doc_scan=flag("DOC_SCAN", "true"),
             doc_max_mb=float(os.getenv("DOC_MAX_MB", "20") or "20"),
             vt_enabled=flag("VT_SCAN", "false") and bool(api),
@@ -153,8 +155,16 @@ async def scan_file(
         import archives
         a_block, a_reason = archives.inspect_archive(filename, data, cfg.block_encrypted)
         if a_block:
+            # "Zero Trust" block from uninspectable archive (RAR/ACE/etc.)
+            # Check if seller wants warn-only instead of delete.
+            is_uninspectable = ("Zero Trust: block" in a_reason
+                                or "unrar binary" in a_reason
+                                or "rarfile library" in a_reason)
+            if is_uninspectable and not cfg.block_uninspectable:
+                # Warn the customer but do NOT delete — file may be legitimate.
+                return Verdict(False, a_reason, layer="archive-warn")
             return Verdict(True, a_reason, layer="archive")
-        # If we can't look inside (rar/7z) and policy says don't keep archives:
+        # If we can't look inside and policy says don't keep archives:
         if not cfg.keep_archives and "cannot inspect" in a_reason:
             return Verdict(True, f"un-inspectable archive — {a_reason}", layer="archive")
 
