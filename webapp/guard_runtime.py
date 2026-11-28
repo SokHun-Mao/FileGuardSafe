@@ -29,7 +29,14 @@ log = logging.getLogger("guard_runtime")
 API_ID = int(os.getenv("API_ID", "0") or "0")
 API_HASH = os.getenv("API_HASH", "").strip()
 CHECK_LINKS = os.getenv("CHECK_LINKS", "true").strip().lower() in {"1", "true", "yes"}
+# Cap concurrent tenants so a small host (e.g. Render free 512MB) can't be
+# OOM-crashed. Raise it on a bigger server / VPS.
+MAX_TENANTS = int(os.getenv("MAX_TENANTS", "25"))
 SCAN_CFG = scanner.ScanConfig.from_env()
+
+
+class CapacityError(Exception):
+    pass
 
 WARN = ("🛡️ ខ្លឹមសារគ្រោះថ្នាក់ត្រូវបានលុបដោយស្វ័យប្រវត្តិ។\n"
         "ឈ្មោះ៖ {name}\nមូលហេតុ៖ {reason}\n"
@@ -100,6 +107,8 @@ class TenantManager:
     async def start(self, user_id: int, session_string: str) -> bool:
         if self.is_running(user_id):
             return True
+        if self.count() >= MAX_TENANTS:
+            raise CapacityError(f"platform is full ({MAX_TENANTS} max)")
         client = TelegramClient(StringSession(session_string), API_ID, API_HASH)
         _attach(client)
         await client.connect()

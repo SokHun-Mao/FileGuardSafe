@@ -20,6 +20,7 @@ import hashlib
 import hmac
 import logging
 import os
+import time
 from urllib.parse import parse_qsl
 
 from fastapi import FastAPI, HTTPException, Request
@@ -32,7 +33,7 @@ from telethon.errors import SessionPasswordNeededError
 from telethon.sessions import StringSession
 
 from . import storage
-from .guard_runtime import TenantManager, API_ID, API_HASH
+from .guard_runtime import TenantManager, CapacityError, API_ID, API_HASH
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 log = logging.getLogger("webapp")
@@ -48,6 +49,9 @@ _pending: dict[int, dict] = {}  # user_id -> {client, phone, phone_code_hash}
 # --------------------------------------------------------------------------
 # Telegram Mini App auth
 # --------------------------------------------------------------------------
+INITDATA_MAX_AGE = int(os.getenv("INITDATA_MAX_AGE", "86400"))  # 24h
+
+
 def verify_init_data(init_data: str) -> dict:
     """Validate Telegram WebApp initData; returns the user dict or raises 401."""
     if not BOT_TOKEN:
@@ -64,6 +68,15 @@ def verify_init_data(init_data: str) -> dict:
     calc = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(calc, received):
         raise HTTPException(401, "bad signature")
+    # reject stale initData (replay protection)
+    try:
+        age = time.time() - int(pairs.get("auth_date", "0"))
+        if INITDATA_MAX_AGE > 0 and age > INITDATA_MAX_AGE:
+            raise HTTPException(401, "initData expired — reopen the app")
+    except HTTPException:
+        raise
+    except Exception:
+        pass
     import json
     user = json.loads(pairs.get("user", "{}"))
     if not user.get("id"):
@@ -92,6 +105,13 @@ async def send_code(req: CodeReq):
     uid = int(user["id"])
     if not (API_ID and API_HASH):
         raise HTTPException(500, "API_ID/API_HASH not configured")
+    # Clean up any earlier pending login for this user (avoids leaked clients).
+    old = _pending.pop(uid, None)
+    if old:
+        try:
+            await old["client"].disconnect()
+        except Exception:  # noqa: BLE001
+            pass
     client = TelegramClient(StringSession(), API_ID, API_HASH)
     await client.connect()
     try:
@@ -100,7 +120,7 @@ async def send_code(req: CodeReq):
         await client.disconnect()
         raise HTTPException(400, f"send_code failed: {e}")
     _pending[uid] = {"client": client, "phone": req.phone,
-                     "phone_code_hash": sent.phone_code_hash}
+                     "phone_code_hash": sent.phone_code_hash, "ts": time.time()}
     return {"ok": True, "message": "Telegram បានផ្ញើ code"}
 
 
@@ -130,7 +150,11 @@ async def sign_in(req: SignInReq):
 
     storage.save_tenant(uid, session, username=user.get("username", ""),
                         phone=req.phone)
-    started = await manager.start(uid, session)
+    try:
+        started = await manager.start(uid, session)
+    except CapacityError:
+        storage.set_active(uid, False)
+        return {"ok": True, "protected": False, "message": "platform ពេញ — សូមទាក់ទងអ្នកគ្រប់គ្រង"}
     return {"ok": True, "protected": started}
 
 
@@ -164,7 +188,11 @@ async def start(req: CodeReq):
     if not s:
         raise HTTPException(400, "មិនទាន់ register")
     storage.set_active(uid, True)
-    ok = await manager.start(uid, s)
+    try:
+        ok = await manager.start(uid, s)
+    except CapacityError:
+        storage.set_active(uid, False)
+        raise HTTPException(503, "platform ពេញ — សូមទាក់ទងអ្នកគ្រប់គ្រង")
     return {"ok": ok}
 
 
