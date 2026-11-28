@@ -29,11 +29,28 @@ DANGEROUS_EXTENSIONS: set[str] = {
     ".iso", ".img", ".vhd", ".vhdx",
 }
 
-# Archive extensions: suspicious because payloads are often hidden inside.
-# These are flagged but can be treated separately (see is_archive).
+# Archive / compressed extensions: payloads are often hidden inside.
+# Flagged as archives (see is_archive); ZIP- and TAR-family ones can be opened
+# and inspected, the rest rely on VirusTotal (content-based, extension-agnostic).
+# NOTE: VirusTotal scans by file content, so it catches malware in ANY of these
+# — and any NOT listed here — regardless of the extension or a renamed one.
 ARCHIVE_EXTENSIONS: set[str] = {
-    ".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".bz2", ".xz",
-    ".cab", ".ace", ".z", ".lzh",
+    # ZIP family (openable: see archives.py magic-byte detection)
+    ".zip", ".zipx", ".war", ".ear", ".apkm", ".xpi", ".crx",
+    ".nupkg", ".whl", ".egg", ".epub", ".odt", ".ods", ".odp", ".kmz",
+    # 7-Zip / RAR
+    ".7z", ".rar", ".r00", ".r01", ".rev",
+    # TAR family (openable)
+    ".tar", ".gz", ".tgz", ".bz2", ".tbz", ".tbz2", ".xz", ".txz",
+    ".lz", ".tlz", ".lzma", ".lz4", ".zst", ".tzst", ".taz", ".z",
+    # Classic / Unix / others
+    ".cab", ".ace", ".lzh", ".lha", ".arj", ".arc", ".alz", ".zoo",
+    ".cpio", ".xar", ".wim", ".swm", ".esd", ".dar", ".pak", ".pea",
+    ".sit", ".sitx", ".sea", ".uue", ".b64",
+    # Linux packages (containers of files)
+    ".deb", ".rpm",
+    # Split-archive part files
+    ".001", ".002", ".003", ".z01", ".z02", ".part1", ".part01",
 }
 
 # MIME types that indicate executable / script content regardless of name.

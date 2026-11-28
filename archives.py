@@ -26,8 +26,17 @@ log = logging.getLogger("archives")
 
 MAX_ENTRIES = 2000
 MAX_TOTAL_UNCOMPRESSED = 500 * 1024 * 1024  # 500 MB safety cap
-ZIP_EXTS = {".zip"}
-TAR_EXTS = {".tar", ".gz", ".tgz", ".bz2", ".xz", ".tbz2", ".txz"}
+# ZIP-family (all are really ZIP containers — also detected by the PK magic
+# bytes below, so even an unknown/renamed extension is inspected).
+ZIP_EXTS = {
+    ".zip", ".zipx", ".jar", ".war", ".ear", ".apk", ".xpi", ".crx",
+    ".nupkg", ".whl", ".egg", ".epub", ".odt", ".ods", ".odp", ".kmz",
+    ".docx", ".xlsx", ".pptx",
+}
+TAR_EXTS = {
+    ".tar", ".gz", ".tgz", ".bz2", ".tbz", ".tbz2", ".xz", ".txz",
+    ".lz", ".tlz", ".lzma", ".taz", ".tzst",
+}
 
 
 def _ext(name: str) -> str:
