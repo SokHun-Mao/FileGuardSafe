@@ -54,10 +54,6 @@ app = FastAPI(title="FileGuard Platform")
 manager = TenantManager()
 _pending: dict[int, dict] = {}  # user_id -> {client, phone, phone_code_hash}
 
-# Rate limit: track last send_code time per PHONE NUMBER (not per user).
-# Prevents any Mini App user from flooding someone else's phone with codes.
-_phone_last_code: dict[str, float] = {}   # phone -> timestamp
-PHONE_CODE_COOLDOWN = int(os.getenv("PHONE_CODE_COOLDOWN", "60"))  # seconds
 
 
 # --------------------------------------------------------------------------
@@ -139,13 +135,7 @@ async def send_code(req: CodeReq):
     if not API_POOL:
         raise HTTPException(500, "API_ID/API_HASH not configured")
 
-    # ---- Phone rate-limit: max 1 code per phone per PHONE_CODE_COOLDOWN sec ----
     phone_key = req.phone.strip()
-    now = time.time()
-    last = _phone_last_code.get(phone_key, 0)
-    if now - last < PHONE_CODE_COOLDOWN:
-        wait = int(PHONE_CODE_COOLDOWN - (now - last))
-        raise HTTPException(429, f"សូមរង់ចាំ {wait} វិនាទី មុនផ្ញើ code ម្ដងទៀត")
 
     # ---- Guard: if this user already HAS a registered+active session,
     #      their phone is known — reject a request for a DIFFERENT phone.
@@ -184,7 +174,6 @@ async def send_code(req: CodeReq):
     except Exception as e:  # noqa: BLE001
         await client.disconnect()
         raise HTTPException(400, f"send_code failed: {e}")
-    _phone_last_code[phone_key] = time.time()   # record successful send
     _pending[uid] = {"client": client, "phone": req.phone,
                      "phone_code_hash": sent.phone_code_hash, "ts": time.time(),
                      "awaiting_password": False, "api_id": api_id}
