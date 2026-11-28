@@ -124,21 +124,26 @@ async def scan_file(
     doc_cap     = cfg.doc_max_mb * 1024 * 1024
     yara_cap    = int(os.getenv("YARA_MAX_MB", "20")) * 1024 * 1024
     pe_cap      = 20 * 1024 * 1024  # 20 MB
+    # size_bytes==0 means Telegram didn't report a size (unknown).
+    # Treat unknown size as scannable for head-based checks (safe: head_loader caps at 1MB).
+    # Only skip full download for unknown-size files (could be huge).
+    size_known = size_bytes > 0
     want_archive = (
         is_archive and cfg.archive_scan and not skip_name_rules
-        and 0 < size_bytes <= archive_cap
+        and size_known and size_bytes <= archive_cap
     )
     is_doc = _is_document(filename)
     want_doc = (
         cfg.doc_scan and is_doc and not skip_name_rules
-        and 0 < size_bytes <= doc_cap
+        and size_known and size_bytes <= doc_cap
     )
-    want_vt   = cfg.vt_enabled and 0 < size_bytes <= vt_cap
-    want_yara = not skip_name_rules and 0 < size_bytes <= yara_cap
+    want_vt   = cfg.vt_enabled and size_known and size_bytes <= vt_cap
+    # YARA: scan if size known-small OR size unknown (head_loader caps at 1MB so safe)
+    want_yara = not skip_name_rules and (not size_known or size_bytes <= yara_cap)
     # PE analysis only on files that look like Windows executables
     _pe_exts = {".exe", ".dll", ".sys", ".scr", ".drv", ".cpl", ".ocx", ".com"}
     want_pe = (not skip_name_rules
-               and 0 < size_bytes <= pe_cap
+               and size_known and size_bytes <= pe_cap
                and any((filename or "").lower().endswith(e) for e in _pe_exts))
     # Full download needed only for archive/doc/PE/VT — YARA uses head bytes only
     need_full  = want_archive or want_vt or want_doc or want_pe
